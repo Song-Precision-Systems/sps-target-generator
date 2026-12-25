@@ -13,8 +13,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -58,7 +58,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern latest.json
+          # The build leaves its own copy of this file here.
+          gh release download "$GITHUB_REF_NAME" --pattern latest.json --clobber
           gh release view beta > /dev/null 2>&1 ||
             gh release create beta --prerelease --title "Beta Channel" --notes "Holds the update manifest for the beta channel."
           gh release upload beta latest.json --clobber
