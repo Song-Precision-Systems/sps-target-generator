@@ -4,9 +4,11 @@
 //! JSON pointer inside [`Config`], so reading, typing and nudging all work the
 //! same way for every setting, and the frontend holds no unit maths.
 
+use crate::hand;
 use crate::help;
 use crate::model::*;
 use crate::page;
+use crate::slide::{self, angle_step, length_step, Slide, Slider};
 use crate::targets::{some, Count};
 use crate::units::*;
 use serde::{Deserialize, Serialize};
@@ -30,6 +32,8 @@ enum Kind {
     AutoCount,
     /// Thousandths of a point; the number is one nudge.
     Points(i64),
+    /// The same, or as it is for every target.
+    AutoPoints(i64),
     /// Thousandths of a grain or gram.
     Charge,
     /// Feet per second.
@@ -38,6 +42,8 @@ enum Kind {
     Text,
     Color,
     Choice(Choices),
+    /// A choice, or as it is for every target.
+    AutoChoice(Choices),
 }
 
 #[derive(Clone, Copy)]
@@ -82,6 +88,8 @@ pub struct Field {
     pub more: bool,
     /// What it does, for the info icon.
     pub help: &'static str,
+    /// Sizes and positions have a slider too.
+    pub slide: Option<Slide>,
 }
 
 fn labelled<T: Copy>(
@@ -111,6 +119,16 @@ fn angles() -> &'static Labels {
         [Moa, Mil, Iphy].map(|u| (u.label().to_lowercase(), u.label().to_string()))
     });
     &*ALL
+}
+
+/// Every aim point, or the one all targets have.
+fn own_shapes() -> &'static Labels {
+    static ALL: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+        let auto = ("auto".to_string(), "Auto".to_string());
+        let shapes = AimShape::options().iter().cloned();
+        std::iter::once(auto).chain(shapes).collect()
+    });
+    &ALL
 }
 
 use Kind::*;
@@ -167,6 +185,37 @@ const LAYOUT: &[Spec] = &[
     m("/ink", "Ink", Color),
 ];
 
+const CUSTOM: Spec = f("/layout/custom", "Custom Layout", Toggle);
+/// The settings of one target placed by hand, by the end of their id.
+const SPOT: &[Spec] = &[
+    f("x", "Across", Length),
+    f("y", "Down", Length),
+    f("size", "Size", AutoMeasure),
+    f("line", "Outline", AutoPoints(50)),
+    f("shape", "Aim Point", AutoChoice(own_shapes)),
+    f("dot", "Center Dot", AutoMeasure),
+];
+
+/// "/layout/spots/3/size" is target 3 and its size.
+fn spot_part(id: &str) -> Option<(usize, &str)> {
+    let (n, part) = id.strip_prefix("/layout/spots/")?.split_once('/')?;
+    Some((n.parse().ok()?, part))
+}
+
+/// The setting that a target placed by hand has unless it has its own.
+fn shared(style: Style, part: &str) -> &'static str {
+    match (part, style) {
+        ("size", Style::DotDrill) => "/options/dots/largest",
+        ("size", Style::LoadDev) => "/options/load/bull",
+        ("size", Style::MultiBull) => "/options/bull/outer",
+        ("size", _) => "/aim/size",
+        ("line", Style::LoadDev | Style::MultiBull) => "/layout/line_weight",
+        ("line", _) => "/aim/weight",
+        ("shape", _) => "/aim/shape",
+        _ => "/aim/dot",
+    }
+}
+
 const AIM_SHAPE: Spec = f("/aim/shape", "Aim Point", Choice(AimShape::options));
 const AIM_SIZE: Spec = f("/aim/size", "Aim Size", Measure);
 /// The amount and spacing of aim points.
@@ -175,6 +224,17 @@ const SPREAD: [&str; 4] = [
     "/layout/cols",
     "/layout/spacing_x",
     "/layout/spacing_y",
+];
+/// The same for one style, or sizes that go by it.
+const ARRANGED: [&str; 8] = [
+    "/options/sight/fill",
+    "/options/dots/largest",
+    "/options/dots/smallest",
+    "/options/dots/step",
+    "/options/dots/order",
+    "/options/bull/count",
+    "/options/bull/pattern",
+    "/options/bull/spacing",
 ];
 /// What the zeroing dot goes by, shown when it is on.
 const ZEROING: [&str; 5] = [
@@ -407,13 +467,14 @@ fn show(kind: Kind, v: &Value, cfg: &Config) -> String {
             .unwrap_or_default()
     };
     match kind {
-        AutoMeasure if v.is_null() => "Auto".into(),
+        AutoMeasure | AutoPoints(_) if v.is_null() => "Auto".into(),
+        AutoChoice(_) if v.is_null() => "auto".into(),
         AutoCount if n == 0 => "Auto".into(),
         Measure | AutoMeasure => size(v),
         Length => fmt_length(n, cfg.units.length),
         Distance => fmt_distance(n, cfg.units.distance),
         Count | AutoCount => n.to_string(),
-        Points(_) => format!("{} pt", trim(n as f64 / 1000.0, 3)),
+        Points(_) | AutoPoints(_) => format!("{} pt", trim(n as f64 / 1000.0, 3)),
         Charge => format!(
             "{} {}",
             trim(n as f64 / 1000.0, 3),
@@ -421,38 +482,144 @@ fn show(kind: Kind, v: &Value, cfg: &Config) -> String {
         ),
         Speed => format!("{n} fps"),
         Toggle => v.as_bool().unwrap_or(false).to_string(),
-        Text | Color | Choice(_) => v.as_str().unwrap_or_default().into(),
+        Text | Color | Choice(_) | AutoChoice(_) => v.as_str().unwrap_or_default().into(),
     }
 }
 
 fn fields(cfg: &Config, all: &Value, specs: &[Spec]) -> Vec<Field> {
-    specs
+    let one = |s: &Spec| field(cfg, all, s, s.id.into());
+    specs.iter().map(one).collect()
+}
+
+fn field(cfg: &Config, all: &Value, s: &Spec, id: String) -> Field {
+    Field {
+        label: s.label.into(),
+        kind: match s.kind {
+            Toggle => "toggle",
+            Choice(_) | AutoChoice(_) => "choice",
+            Color => "color",
+            _ => "text",
+        },
+        value: show(s.kind, all.pointer(&id).unwrap_or(&Value::Null), cfg),
+        empty: match s.kind {
+            AutoMeasure | AutoCount | AutoPoints(_) => "Auto",
+            Text if id == "/sheet/title" || id.starts_with("/options/box/") => "Auto",
+            Text => "Blank",
+            _ => "",
+        },
+        nudge: !matches!(s.kind, Text | Color | Toggle | Choice(_) | AutoChoice(_)),
+        options: match s.kind {
+            Choice(o) | AutoChoice(o) => o(),
+            _ => &[],
+        },
+        more: s.more,
+        help: help::field(&id),
+        slide: None,
+        id,
+    }
+}
+
+/// The slider for a setting, and where it is now. `count` is what is on the
+/// sheet.
+fn slider(
+    cfg: &Config,
+    all: &Value,
+    (id, kind): (&str, Kind),
+    count: Option<&Count>,
+) -> Option<(Slider, i64)> {
+    let now = all.pointer(id)?;
+    let (target, own) = match spot_part(id) {
+        Some((n, part)) => (count?.targets.get(n), Some(part)),
+        None => (None, None),
+    };
+    // What is on the sheet while a setting is automatic.
+    let from = own.map(|part| shared(cfg.style, part));
+    let used = match (now.is_null(), from) {
+        (true, Some(from)) => all.pointer(from)?,
+        _ => now,
+    };
+    let n = used.as_i64();
+    match kind {
+        Length => {
+            let s = match (target, own) {
+                (Some(t), Some(part)) => slide::place(cfg, t, part == "x")?,
+                _ => slide::length(cfg, id)?,
+            };
+            Some((s, n?))
+        }
+        Points(_) | AutoPoints(_) => Some((slide::points(id, n?)?, n?)),
+        Measure | AutoMeasure => {
+            let apart = |c: &Count| match id {
+                "/layout/spacing_x" => c.apart.0,
+                "/layout/spacing_y" => c.apart.1,
+                _ => 0,
+            };
+            let size = Size::deserialize(used).ok();
+            let size = size.unwrap_or(Size::nm(count.map_or(0, apart)));
+            let most = target.filter(|t| own == Some("size") && t.fits);
+            let most = most.map(|t| t.most);
+            let start = slide::start(cfg, from.unwrap_or(id));
+            Some((slide::size(cfg, id, size, start, most)?, size.raw()))
+        }
+        _ => None,
+    }
+}
+
+/// Give every size and position in `fields` its slider.
+fn with_sliders(cfg: &Config, all: &Value, mut fields: Vec<Field>, count: &Count) -> Vec<Field> {
+    for f in &mut fields {
+        let Some(spec) = find(&f.id) else { continue };
+        let s = slider(cfg, all, (&f.id, spec.kind), Some(count));
+        f.slide = s.map(|(s, now)| s.show(now));
+    }
+    fields
+}
+
+/// Move a slider to step `to`.
+pub fn slide(cfg: &mut Config, id: &str, to: i64) -> Result<(), String> {
+    let spec = find(id).ok_or("Unknown setting")?;
+    let all = json_of(cfg);
+    let count = spot_part(id).map(|_| count(cfg, cfg.style));
+    let known = slider(cfg, &all, (id, spec.kind), count.as_ref());
+    let (s, _) = known.ok_or("That has no slider")?;
+    let raw = s.value(to);
+    let v = match spec.kind {
+        Measure | AutoMeasure => {
+            // A size keeps its kind of unit; a new one takes the shared one's.
+            let own = all.pointer(id).filter(|v| !v.is_null());
+            let from = spot_part(id).and_then(|(_, part)| all.pointer(shared(cfg.style, part)));
+            let size = own.or(from).and_then(|v| Size::deserialize(v).ok());
+            json!(size.unwrap_or(Size::nm(0)).with_raw(raw))
+        }
+        _ => json!(raw),
+    };
+    put(cfg, id, v, all)
+}
+
+/// The switch for placing targets by hand.
+pub fn custom(cfg: &Config) -> Field {
+    field(cfg, &json_of(cfg), &CUSTOM, CUSTOM.id.into())
+}
+
+/// The settings of target `n`, placed by hand.
+pub fn spot(cfg: &Config, count: &Count, n: usize) -> Vec<Field> {
+    let all = json_of(cfg);
+    let Some(s) = cfg.layout.spots.get(n) else {
+        return Vec::new();
+    };
+    let shape = s.shape.unwrap_or(cfg.aim.shape);
+    let ringed = matches!(cfg.style, Style::LoadDev | Style::MultiBull);
+    let shown = |part: &str| match part {
+        "size" => ringed || shape != AimShape::None,
+        "line" => ringed || !matches!(shape, AimShape::Dot | AimShape::None),
+        _ => true,
+    };
+    let list = SPOT
         .iter()
-        .map(|s| Field {
-            id: s.id.into(),
-            label: s.label.into(),
-            kind: match s.kind {
-                Toggle => "toggle",
-                Choice(_) => "choice",
-                Color => "color",
-                _ => "text",
-            },
-            value: show(s.kind, all.pointer(s.id).unwrap_or(&Value::Null), cfg),
-            empty: match s.kind {
-                AutoMeasure | AutoCount => "Auto",
-                Text if s.id == "/sheet/title" || s.id.starts_with("/options/box/") => "Auto",
-                Text => "Blank",
-                _ => "",
-            },
-            nudge: !matches!(s.kind, Text | Color | Toggle | Choice(_)),
-            options: match s.kind {
-                Choice(o) => o(),
-                _ => &[],
-            },
-            more: s.more,
-            help: help::field(s.id),
-        })
-        .collect()
+        .filter(|s| shown(s.id))
+        .map(|s| field(cfg, &all, s, format!("/layout/spots/{n}/{}", s.id)))
+        .collect();
+    with_sliders(cfg, &all, list, count)
 }
 
 /// Every panel's settings.
@@ -466,14 +633,15 @@ pub struct Panels {
     pub export: Vec<Field>,
 }
 
-/// All of them at once, reading the settings a single time.
-pub fn panels(cfg: &Config) -> Panels {
+/// All of them at once, reading the settings a single time. `count` is what is
+/// on the sheet.
+pub fn panels(cfg: &Config, count: &Count) -> Panels {
     let all = &json_of(cfg);
     Panels {
         units: fields(cfg, all, UNITS),
         grid: fields(cfg, all, GRID),
         paper: paper_from(cfg, all),
-        options: options_from(cfg, all),
+        options: with_sliders(cfg, all, options_from(cfg, all), count),
         sheet: sheet_from(cfg, all),
         card: fields(cfg, all, CARD),
         export: export_from(cfg, all),
@@ -563,6 +731,8 @@ fn has_effect(cfg: &Config, id: &str) -> bool {
         "/aim/weight" => style != Blank && outlined,
         "/aim/filled" => style != Blank && outlined && shape != AimShape::Cross,
         "/layout/offset_x" | "/layout/offset_y" if cfg.layout.auto_centre => false,
+        // Each target has its own place.
+        _ if cfg.by_hand() && (SPREAD.contains(&id) || ARRANGED.contains(&id)) => false,
         // A blank grid has nothing to place unless it is drawn per target.
         _ if id.starts_with("/layout/") && style == Blank => cfg.grid.extent == GridExtent::Target,
         _ => true,
@@ -575,9 +745,12 @@ fn find(id: &str) -> Option<Spec> {
         .chain(Style::ALL.iter().map(|s| style_specs(*s)))
         .flatten()
         .copied()
-        .chain([STYLE]);
+        .chain([STYLE, CUSTOM]);
     if let Some(s) = all.find(|s| s.id == id) {
         return Some(s);
+    }
+    if let Some((_, part)) = spot_part(id) {
+        return SPOT.iter().find(|s| s.id == part).copied();
     }
     // One data card entry: /card/fields/<n>/on or /value.
     let (n, part) = id.strip_prefix("/card/fields/")?.split_once('/')?;
@@ -606,13 +779,13 @@ fn parse(kind: Kind, input: &str, now: &Value, cfg: &Config) -> Result<Value, St
         parse_size(s, now, cfg.units.length).map(|v| json!(v))
     };
     Ok(match kind {
-        AutoMeasure if auto => Value::Null,
+        AutoMeasure | AutoPoints(_) | AutoChoice(_) if auto => Value::Null,
         AutoCount if auto => json!(0),
         Measure | AutoMeasure => size()?,
         Length => json!(parse_length(s, cfg.units.length.nm())?),
         Distance => json!(parse_length(s, cfg.units.distance.nm())?),
         Count | AutoCount => json!(whole(s)?),
-        Points(_) => match parse_quantity(s)? {
+        Points(_) | AutoPoints(_) => match parse_quantity(s)? {
             (r, None | Some(UnitToken::Points)) => {
                 json!(r.times(1000).unwrap_or(i64::MAX).clamp(0, 1_000_000))
             }
@@ -656,7 +829,7 @@ fn parse(kind: Kind, input: &str, now: &Value, cfg: &Config) -> Result<Value, St
             }
             json!(c)
         }
-        Choice(o) => {
+        Choice(o) | AutoChoice(o) => {
             if !o().iter().any(|(k, _)| k == s) {
                 return Err(format!("Unknown choice: {s}"));
             }
@@ -674,6 +847,7 @@ fn put(cfg: &mut Config, id: &str, v: Value, mut all: Value) -> Result<(), Strin
         "/units/angle" => {
             cfg.set_angle_unit(serde_json::from_value(v).map_err(|e| e.to_string())?);
         }
+        "/layout/custom" => hand::set_custom(cfg, v == json!(true))?,
         "/options/load/unit" => {
             cfg.set_charge_unit(serde_json::from_value(v).map_err(|e| e.to_string())?);
         }
@@ -709,15 +883,6 @@ fn stepped(v: i64, step: i64, steps: i64) -> i64 {
     base.saturating_add(step.saturating_mul(steps))
 }
 
-fn length_step(nm: Nm, unit: LengthUnit) -> Nm {
-    match unit {
-        LengthUnit::In if nm.abs() < IN / 2 => IN / 100,
-        LengthUnit::In => IN / 20,
-        _ if nm.abs() < CM => MM / 2,
-        _ => MM,
-    }
-}
-
 /// The number of targets an automatic setting comes to on this sheet.
 fn automatic(cfg: &Config, id: &str) -> i64 {
     let count = count(cfg, cfg.style);
@@ -734,7 +899,11 @@ pub fn nudge(cfg: &mut Config, id: &str, steps: i64) -> Result<(), String> {
     let spec = find(id).ok_or("Unknown setting")?;
     let steps = steps.clamp(-100, 100);
     let all = json_of(cfg);
-    let now = all.pointer(id).ok_or("Unknown setting")?;
+    let mut now = all.pointer(id).ok_or("Unknown setting")?;
+    // From what every target has, if this one has nothing of its own.
+    if let (true, Some((_, part))) = (now.is_null(), spot_part(id)) {
+        now = all.pointer(shared(cfg.style, part)).unwrap_or(now);
+    }
     let n = now.as_i64().unwrap_or(0);
     let v = match spec.kind {
         // From the spacing on the sheet.
@@ -755,12 +924,7 @@ pub fn nudge(cfg: &mut Config, id: &str, steps: i64) -> Result<(), String> {
             let s = Size::deserialize(now).map_err(|e| e.to_string())?;
             let step = match s {
                 Size::Length { nm } => length_step(nm, cfg.units.length),
-                Size::Angle { micro, unit } => match unit {
-                    AngleUnit::Mil if micro < 1_000_000 => 10_000,
-                    AngleUnit::Mil => 100_000,
-                    _ if micro < 1_000_000 => 50_000,
-                    _ => 250_000,
-                },
+                Size::Angle { micro, unit } => angle_step(micro, unit),
             };
             json!(s.with_raw(stepped(s.raw(), step, steps).max(0)))
         }
@@ -772,10 +936,10 @@ pub fn nudge(cfg: &mut Config, id: &str, steps: i64) -> Result<(), String> {
             shown => json!((if n > 0 { n } else { shown } + steps).max(1)),
         },
         Count => json!(n + steps),
-        Points(step) => json!(stepped(n, step, steps).max(0)),
+        Points(step) | AutoPoints(step) => json!(stepped(n, step, steps).max(0)),
         Charge => json!(stepped(n, 100, steps)),
         Speed => json!(stepped(n, 50, steps)),
-        Toggle | Choice(_) | Text | Color => return Ok(()),
+        Toggle | Choice(_) | AutoChoice(_) | Text | Color => return Ok(()),
     };
     put(cfg, id, v, all)
 }
@@ -821,8 +985,15 @@ pub fn summary(cfg: &Config, style: Style, count: &Count) -> String {
             some(count.distances, "distance")
         )
     };
+    let layout = match cfg.stash.get(&style) {
+        _ if style == cfg.style => &cfg.layout,
+        Some(s) => &s.layout,
+        None => &start.layout,
+    };
     match style {
         Style::SightIn => some(n, "aim point"),
+        // Every dot may have a size of its own.
+        Style::DotDrill if layout.custom => some(n, "dot"),
         Style::DotDrill => format!(
             "{}, {} to {}",
             some(n, "dot"),

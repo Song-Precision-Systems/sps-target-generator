@@ -48,6 +48,17 @@ pub fn card(id: FieldId) -> &'static str {
 
 /// Empty for a setting nobody has explained, which the tests don't allow.
 pub fn field(id: &str) -> &'static str {
+    if id.starts_with("/layout/spots/") {
+        return match id.rsplit('/').next() {
+            Some("x") => "Distance right of the sheet's center. A minus number is left, so 2 and -2 mirror each other.",
+            Some("y") => "Distance below the sheet's center. A minus number is above, so 2 and -2 mirror each other.",
+            Some("size") => "How wide this target is. Auto matches the other targets.",
+            Some("line") => "Thickness of this target's outline. Auto matches the other targets.",
+            Some("shape") => "The shape you aim at on this target. Auto matches the other targets.",
+            Some("dot") => "Size of the dot in the middle. Auto matches the other targets. 0 leaves it off.",
+            _ => "",
+        };
+    }
     match id {
         "/units/length" => "Unit for sizes on paper.",
         "/units/distance" => "Unit for the distance to the target.",
@@ -77,6 +88,7 @@ pub fn field(id: &str) -> &'static str {
         "/layout/cols" => "How many columns of targets. Auto picks what suits the sheet.",
         "/layout/spacing_x" => "Distance between target centers, side to side. Auto spreads them evenly.",
         "/layout/spacing_y" => "Distance between target centers, up and down. Auto spreads them evenly.",
+        "/layout/custom" => "Lets you move and size each target. It starts with the ones on the sheet. Off goes back to rows and columns.",
         "/layout/snap" => "Lines the targets up with the grid wherever there is room.",
         "/layout/auto_centre" => "Centers the targets on the sheet. Turn it off to move them yourself.",
         "/layout/offset_x" => "Moves the targets right. A minus number moves them left.",

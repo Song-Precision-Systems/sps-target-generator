@@ -4,6 +4,7 @@ use crate::store;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sps_core::fields::{self, Field};
+use sps_core::hand::{self, Hand};
 use sps_core::help;
 use sps_core::model::{Config, Export, FieldId, Style, Units};
 use sps_core::scene::Rect;
@@ -99,6 +100,8 @@ pub struct Session {
     presets: Vec<Preset>,
     /// Which page the preview shows.
     page: usize,
+    /// Which target placed by hand the panel shows.
+    spot: usize,
     undo: Vec<Config>,
     redo: Vec<Config>,
     last: Option<(Step, Instant)>,
@@ -163,6 +166,11 @@ pub struct View {
     summary: String,
     /// Said when a typed number of targets doesn't fit: "3 of 5 bulls fit".
     short: Option<String>,
+    /// Placing targets one by one, for styles that can.
+    hand: Option<Hand>,
+    /// What each of those covers on this page, in inches, or null if it is not
+    /// drawn.
+    covers: Vec<Option<[f64; 4]>>,
     /// Quick choices for a grid square of a round angle.
     angle_squares: Vec<&'static str>,
     can_undo: bool,
@@ -364,6 +372,27 @@ impl Session {
         self.page = page;
     }
 
+    pub fn pick_target(&mut self, n: usize) {
+        self.spot = n;
+    }
+
+    /// Another target like the picked one, which is then picked.
+    pub fn add_target(&mut self) -> Result<(), String> {
+        let like = self.spot;
+        let mut added = like;
+        self.change(Step::Alone, |c| {
+            added = hand::add(c, like)?;
+            Ok(())
+        })?;
+        self.spot = added;
+        Ok(())
+    }
+
+    pub fn remove_target(&mut self) -> Result<(), String> {
+        let n = self.spot;
+        self.change(Step::Alone, |c| hand::remove(c, n))
+    }
+
     pub fn history(&mut self, back: bool) {
         let (from, to) = if back {
             (&mut self.undo, &mut self.redo)
@@ -521,6 +550,19 @@ impl Session {
             y1: h - m,
         });
         let inch = |nm: i64| nm as f64 / IN as f64;
+        // Fewer targets than before, or none placed by hand at all.
+        self.spot = self.spot.min(c.layout.spots.len().saturating_sub(1));
+        let moved = shown.scene.groups.first().map_or((0, 0), |g| (g.dx, g.dy));
+        let covers = match c.by_hand() {
+            true => shown.count.targets.iter(),
+            false => [].iter(),
+        }
+        .map(|t| {
+            let (r, (dx, dy)) = (t.covers, moved);
+            let sides = [r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy];
+            t.fits.then(|| sides.map(inch))
+        })
+        .collect();
         let mut summary = String::new();
         let mut short = None;
         let mut styles = Vec::new();
@@ -552,7 +594,8 @@ impl Session {
             styles.push(row);
         }
         self.summaries = Some((key, others));
-        let panels = fields::panels(c);
+        let panels = fields::panels(c, &shown.count);
+        let hand = hand::panel(c, &shown.count, self.spot);
         View {
             version: env!("CARGO_PKG_VERSION"),
             style: c.style.key(),
@@ -591,6 +634,8 @@ impl Session {
             distance: fmt_distance(c.distance, c.units.distance),
             summary,
             short,
+            hand,
+            covers,
             angle_squares: match c.units.angle {
                 AngleUnit::Moa => vec!["0.5 MOA", "1 MOA"],
                 AngleUnit::Mil => vec!["0.1 MIL", "0.2 MIL"],
@@ -722,6 +767,46 @@ mod tests {
         assert_eq!(s.config.paper.width, 9 * IN);
         s.cancel_typing(2);
         assert_eq!(s.config, start);
+    }
+
+    /// Dragging a slider is one step, however far it goes.
+    #[test]
+    fn a_slide_undoes_as_one_step() {
+        let mut s = Session::default();
+        set(&mut s, Step::Alone, "/layout/custom", "true").unwrap();
+        let start = s.config.clone();
+        for to in [1, 5, 9, -3] {
+            s.change(Step::Typing(7), |c| {
+                fields::slide(c, "/layout/spots/0/x", to)
+            })
+            .unwrap();
+        }
+        assert_ne!(s.config, start);
+        s.history(true);
+        assert_eq!(s.config, start);
+    }
+
+    #[test]
+    fn picked_targets_can_be_added_and_removed() {
+        let mut s = Session::default();
+        assert_eq!(s.view().hand.unwrap().total, 0);
+        assert!(s.add_target().is_err());
+        set(&mut s, Step::Alone, "/style", "aim_grid").unwrap();
+        set(&mut s, Step::Alone, "/layout/custom", "true").unwrap();
+        let n = s.view().hand.unwrap().total;
+        assert_eq!(s.view().covers.len(), n);
+        s.pick_target(n - 1);
+        s.remove_target().unwrap();
+        let hand = s.view().hand.unwrap();
+        assert_eq!((hand.picked, hand.total), (n - 2, n - 1));
+        s.add_target().unwrap();
+        let hand = s.view().hand.unwrap();
+        assert_eq!((hand.picked, hand.total), (n - 1, n));
+        // Steel is one connected figure.
+        set(&mut s, Step::Alone, "/style", "steel").unwrap();
+        assert!(s.view().hand.is_none() && s.view().covers.is_empty());
+        set(&mut s, Step::Alone, "/style", "aim_grid").unwrap();
+        assert_eq!(s.view().hand.unwrap().total, n);
     }
 
     #[test]

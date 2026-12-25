@@ -628,6 +628,65 @@ proptest! {
     fn random_settings_still_make_a_good_sheet(seed in any::<u64>()) {
         check_random(seed);
     }
+
+    /// Placing targets by hand starts from exactly the same sheet, and
+    /// wherever the sliders go nothing is cut off or outside the margins.
+    #[test]
+    fn random_sheets_can_be_placed_by_hand(seed in any::<u64>()) {
+        check_random_by_hand(seed);
+    }
+}
+
+fn check_random_by_hand(seed: u64) {
+    let start = random(seed);
+    let svg = |c: &Config| -> Vec<String> {
+        build(c, "2026-12-22")
+            .pages
+            .iter()
+            .map(Scene::to_svg)
+            .collect()
+    };
+    let name = format!("{seed} {:?}", start.style);
+    let mut c = start.clone();
+    if sps_core::fields::set(&mut c, "/layout/custom", "true").is_err() {
+        assert_eq!(c, start, "{name}");
+        return;
+    }
+    assert_eq!(svg(&c), svg(&start), "{name}");
+    let mut x = seed | 1;
+    for _ in 0..12 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let n = (x >> 8) as usize % c.layout.spots.len();
+        let count = sps_core::fields::count(&c, c.style);
+        let own = sps_core::fields::spot(&c, &count, n);
+        let f = &own[(x >> 24) as usize % own.len()];
+        if let Some(s) = f.slide {
+            let to = s.min + ((x >> 32) as i64) % (s.max - s.min + 1);
+            sps_core::fields::slide(&mut c, &f.id, to).unwrap();
+        }
+    }
+    let area = |p: &Scene| {
+        let m = c.paper.margin;
+        Rect {
+            x0: m,
+            y0: m,
+            x1: p.w - m,
+            y1: p.h - m,
+        }
+    };
+    for p in build(&c, "2026-12-22").pages {
+        if c.tile.on {
+            continue;
+        }
+        let a = area(&p);
+        for i in p.role(target_role(c.style)) {
+            let b = i.bounds();
+            let inside = b.x0 >= a.x0 && b.y0 >= a.y0 && b.x1 <= a.x1 && b.y1 <= a.y1;
+            assert!(inside, "{name}: {b:?} outside {a:?}");
+        }
+    }
 }
 
 fn check_random(seed: u64) {

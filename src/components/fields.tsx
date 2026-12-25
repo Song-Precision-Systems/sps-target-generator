@@ -3,10 +3,10 @@
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
-import type { Field } from "../lib/api";
+import type { Field, Slide } from "../lib/api";
 import { cn } from "../lib/cn";
 import { useActions, useApp } from "../lib/store";
-import { Info, Segmented, Select, Switch } from "./ui";
+import { Info, Segmented, Select, Slider, Switch } from "./ui";
 
 /** Label on the left, value on the right, a hairline below. An error hangs
     under the row, so nothing moves while the user is clicking. */
@@ -14,12 +14,15 @@ export function Row({
   label,
   help,
   children,
+  below,
   error,
   htmlFor,
 }: {
   label: string;
   help: string;
   children: ReactNode;
+  /** A slider under both. */
+  below?: ReactNode;
   error?: string;
   htmlFor?: string;
 }) {
@@ -34,6 +37,7 @@ export function Row({
         </span>
         {children}
       </div>
+      {below}
       {error && (
         <p
           role="alert"
@@ -202,13 +206,76 @@ export function TextValue({
   );
 }
 
+/** Changes closer together than this undo as one, as with held arrow keys. */
+const TOGETHER = 600;
+
+/** The sheet follows the slider. While one step is being drawn only the latest
+    one waits, so it never falls behind. */
+const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide }) {
+  const { run } = useActions();
+  // The range stays put while it is being dragged.
+  const [held, setHeld] = useState<Slide | null>(null);
+  const visit = useRef(0);
+  const last = useRef(-Infinity);
+  const next = useRef<number | null>(null);
+  const busy = useRef(false);
+  const done = useRef(true);
+  const { min, max, at } = held ?? slide;
+
+  const settle = () => {
+    if (done.current && !busy.current && next.current === null) setHeld(null);
+  };
+  const send = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    while (next.current !== null) {
+      const to = next.current;
+      next.current = null;
+      const problem = await run("slide", { id: field.id, to, visit: visit.current });
+      if (problem) toast.error(problem);
+    }
+    busy.current = false;
+    settle();
+  };
+  return (
+    <div className="-mt-1.5 pb-2">
+      <Slider
+        label={field.label}
+        text={field.value}
+        min={min}
+        max={max}
+        at={at}
+        onSlide={(to) => {
+          const now = performance.now();
+          if (done.current && now - last.current > TOGETHER) visit.current = ++visits;
+          last.current = now;
+          done.current = false;
+          next.current = to;
+          setHeld({ min, max, at: to });
+          void send();
+        }}
+        onDone={() => {
+          done.current = true;
+          settle();
+        }}
+      />
+    </div>
+  );
+});
+
 /** Any setting from the core, as one inline row. */
 export const FieldRow = memo(function FieldRow({ field }: { field: Field }) {
   const { edit } = useActions();
   const [error, setError] = useState("");
   const id = useId();
   return (
-    <Row label={field.label} help={field.help} error={error} htmlFor={id}>
+    <Row
+      label={field.label}
+      help={field.help}
+      error={error}
+      htmlFor={id}
+      below={field.slide && <Slide field={field} slide={field.slide} />}
+    >
       {field.kind === "toggle" ? (
         <Switch
           id={id}

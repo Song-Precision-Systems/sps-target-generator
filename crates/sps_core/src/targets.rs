@@ -25,6 +25,26 @@ pub struct Count {
     pub distances: i64,
     /// Said when a typed number doesn't fit: "3 of 5 bulls fit".
     pub short: Option<String>,
+    /// Each target, for styles whose targets can be placed by hand.
+    pub targets: Vec<Target>,
+}
+
+/// One target that can be placed by hand, and how far it can be changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    /// From what positions are measured from.
+    pub x: Nm,
+    pub y: Nm,
+    pub size: Nm,
+    /// Everything it covers, labels included.
+    pub covers: Rect,
+    /// Whether it is on the sheet. One that would be cut off is left out.
+    pub fits: bool,
+    /// The least and most `x` and `y` that keep it on the sheet.
+    pub across: (Nm, Nm),
+    pub down: (Nm, Nm),
+    /// The largest size that stays on the sheet where it is.
+    pub most: Nm,
 }
 
 /// The targets that [`draw`] puts in `area`.
@@ -238,6 +258,9 @@ impl<'a> Draw<'a> {
     }
 
     fn style(&mut self, page: i64) -> Placed {
+        if self.cfg.by_hand() {
+            return self.by_hand(page);
+        }
         match self.cfg.style {
             Style::SightIn | Style::AimGrid => self.aims(),
             Style::DotDrill => self.dots(),
@@ -387,6 +410,153 @@ impl<'a> Draw<'a> {
         }
     }
 
+    // ---- Targets placed by hand ----
+
+    /// The width of one target, and how far its outline reaches past that.
+    fn one(&self) -> (Nm, Nm) {
+        let o = &self.cfg.options;
+        match self.cfg.style {
+            Style::DotDrill => (self.at(o.dots.largest) / 2 * 2, self.aim_stroke()),
+            Style::LoadDev => (self.at(o.load.bull), wt(self.line) / 2),
+            Style::MultiBull => {
+                let size = self.at(o.bull.outer).max(self.at(o.bull.inner));
+                (size, wt(self.line) / 2)
+            }
+            _ => (self.at(self.cfg.aim.size), self.aim_stroke()),
+        }
+    }
+
+    /// How far one target reaches without labels.
+    fn radius(&self, (size, stroke): (Nm, Nm)) -> Nm {
+        match self.cfg.style {
+            Style::DotDrill => (size / 2 + stroke).max(self.at(self.cfg.aim.dot) / 2),
+            Style::LoadDev | Style::MultiBull => (size / 2 + stroke).max(self.aim_reach()),
+            _ => self.aim_reach(),
+        }
+    }
+
+    fn label_side(&self) -> LabelSide {
+        match self.cfg.style {
+            Style::DotDrill => self.cfg.options.dots.number_side,
+            Style::LoadDev => self.cfg.options.load.label_side,
+            _ => LabelSide::Below,
+        }
+    }
+
+    /// Remember a target of radius `r` that covers `reach`.
+    fn note(&mut self, c: P, (size, stroke): (Nm, Nm), r: Nm, reach: Reach) {
+        let (u, o) = (self.place.room, self.place.origin());
+        let slack = (c.x - u.x0)
+            .min(u.x1 - c.x)
+            .min(c.y - u.y0 - (reach.up - r))
+            .min(u.y1 - c.y - (reach.down - r));
+        let covers = reach.around(c);
+        self.count.targets.push(Target {
+            x: c.x - o.x,
+            y: c.y - o.y,
+            size,
+            covers,
+            fits: u.contains(&covers),
+            across: (u.x0 + reach.side - o.x, u.x1 - reach.side - o.x),
+            down: (u.y0 + reach.up - o.y, u.y1 - reach.down - o.y),
+            most: 2 * (slack - stroke),
+        });
+    }
+
+    /// Every target exactly where it was put, drawn as rows and columns of them
+    /// are. One that would be cut off by the edge is left out.
+    fn by_hand(&mut self, page: i64) -> Placed {
+        let low = self.zeroing();
+        if low.is_some() {
+            // Better a sheet without the dot than one without a target.
+            let fit = |d: &Self| d.count.targets.iter().filter(|t| t.fits).count();
+            let counting = std::mem::replace(&mut self.counting, true);
+            self.spots(page, None);
+            let most = fit(self);
+            self.spots(page, low);
+            self.counting = counting;
+            if fit(self) < most {
+                self.count.short = Some("The zeroing dot doesn't fit".into());
+                return self.drawn_by_hand(page, None);
+            }
+        }
+        self.drawn_by_hand(page, low)
+    }
+
+    fn drawn_by_hand(&mut self, page: i64, low: Option<Nm>) -> Placed {
+        let placed = self.spots(page, low);
+        let all = &self.count.targets;
+        let gone: Vec<usize> = (1..=all.len()).filter(|n| !all[n - 1].fits).collect();
+        self.count.drawn = placed.0.len() as i64;
+        match gone[..] {
+            [] => {}
+            [n] => self.count.short = Some(format!("Target {n} doesn't fit there")),
+            _ => {
+                let (fit, all) = (placed.0.len(), some(all.len() as i64, "target"));
+                self.count.short = Some(format!("{fit} of {all} fit"));
+            }
+        }
+        placed
+    }
+
+    fn spots(&mut self, page: i64, low: Option<Nm>) -> Placed {
+        let cfg = self.cfg;
+        let n = cfg.layout.spots.len() as i64;
+        let load = cfg.style == Style::LoadDev;
+        let fields = if load {
+            card::per_load(cfg)
+        } else {
+            Vec::new()
+        };
+        let share = match load {
+            true => self.load_share(self.radius(self.one()), fields.len()),
+            false => 0,
+        };
+        let labels = match load {
+            true => self.load_labels(page, n, share),
+            false => self.numbers(n),
+        };
+        let block = Self::block(fields.len(), share);
+        let origin = self.place.origin();
+        self.count.targets.clear();
+        let (mut at, mut far) = (Vec::new(), Reach::default());
+        for (s, label) in cfg.layout.spots.iter().zip(&labels) {
+            let own = cfg.look(s);
+            let mut one = Draw {
+                cfg: &own,
+                place: Placer::new(&own, self.place.room),
+                cv: Canvas::new(&cfg.ink),
+                text: self.text,
+                line: own.layout.line_weight,
+                count: Count::default(),
+                counting: self.counting,
+            };
+            let c = p(origin.x + s.x, origin.y + s.y);
+            let size = one.one();
+            let r = one.radius(size);
+            let side = self.label_side();
+            let reach = one.under(r, low, one.labelled(r, std::slice::from_ref(label), side));
+            let reach = self.with_fields(reach, block);
+            self.note(c, size, r, reach);
+            if !self.place.room.contains(&reach.around(c)) {
+                continue;
+            }
+            at.push(c);
+            far = far.max(reach);
+            if self.counting {
+                continue;
+            }
+            match cfg.style {
+                Style::DotDrill => one.dot(c, size.0, label),
+                Style::LoadDev => one.load(c, r, label, reach.down, (block, &fields)),
+                Style::MultiBull => one.bull(c, r, label),
+                _ => one.aim_point(c, r, low, label),
+            }
+            self.cv.items.append(&mut one.cv.items);
+        }
+        (self.place.share(&at, far), far)
+    }
+
     // ---- Styles ----
 
     /// Numbered targets of radius `r` in rows and columns, and the rows and
@@ -399,13 +569,7 @@ impl<'a> Draw<'a> {
         low: Option<Nm>,
     ) -> (Vec<Cell>, Reach, Vec<Option<Label>>, (i64, i64)) {
         let bare = self.with_zero(r, low);
-        // A dot pushes the label under it farther down.
-        let wider = |l: Reach| Reach {
-            side: l.side.max(bare.side),
-            up: l.up.max(bare.up),
-            down: l.down + bare.down - r,
-        };
-        let numbered = wider(self.numbered(r, side));
+        let numbered = self.under(r, low, self.numbered(r, side));
         let suits = match self.cfg.style {
             Style::SightIn if !self.cfg.options.sight.fill => (1, 1),
             // Odd, so that one is always on the centre cross.
@@ -429,8 +593,12 @@ impl<'a> Draw<'a> {
         let asked = self.asked(suits);
         let (rows, cols) = self.place.most(asked.0, asked.1, bare);
         let numbers = self.numbers(rows * cols);
-        let reach = wider(self.labelled(r, &numbers, side));
-        (self.place.grid(rows, cols, reach), reach, numbers, asked)
+        let reach = self.under(r, low, self.labelled(r, &numbers, side));
+        let cells = self.place.grid(rows, cols, reach);
+        // Only as wide as the numbers that are there.
+        let numbers = self.numbers(cells.len() as i64);
+        let reach = self.under(r, low, self.labelled(r, &numbers, side));
+        (cells, reach, numbers, asked)
     }
 
     fn aims(&mut self) -> Placed {
@@ -445,18 +613,34 @@ impl<'a> Draw<'a> {
         }
         let (cells, reach, numbers, asked) = placed;
         self.counted_grid(&cells, asked, "aim point");
+        let one = self.one();
+        cells.iter().for_each(|c| self.note(c.c, one, r, reach));
         if self.counting {
             return (cells, reach);
         }
-        let edge = self.with_zero(r, low).down;
         for (c, n) in cells.iter().zip(&numbers) {
-            self.aim(c.c);
-            if let Some(low) = low {
-                self.zero_dot(c.c, low);
-            }
-            self.label(n, c.c, edge, LabelSide::Below);
+            self.aim_point(c.c, r, low, n);
         }
         (cells, reach)
+    }
+
+    fn aim_point(&mut self, c: P, r: Nm, low: Option<Nm>, number: &Option<Label>) {
+        self.aim(c);
+        if let Some(low) = low {
+            self.zero_dot(c, low);
+        }
+        self.label(number, c, self.with_zero(r, low).down, LabelSide::Below);
+    }
+
+    /// Room for a target of radius `r` that needs `l` with its label. A zeroing
+    /// dot pushes the label under it farther down.
+    fn under(&self, r: Nm, low: Option<Nm>, l: Reach) -> Reach {
+        let bare = self.with_zero(r, low);
+        Reach {
+            side: l.side.max(bare.side),
+            up: l.up.max(bare.up),
+            down: l.down + bare.down - r,
+        }
     }
 
     /// How far under the aim point to put the zeroing dot, if there is one.
@@ -506,18 +690,14 @@ impl<'a> Draw<'a> {
         let (large, small) = (self.at(o.largest), self.at(o.smallest));
         let stroke = self.aim_stroke();
         let r = (large.max(small) / 2 + stroke).max(self.at(self.cfg.aim.dot) / 2);
-        let (cells, reach, numbers, asked) = self.rows(r, o.number_side, None);
+        let (cells, _, numbers, asked) = self.rows(r, o.number_side, None);
         self.counted_grid(&cells, asked, "dot");
-        if self.counting {
-            return (cells, reach);
-        }
         let mut ys: Vec<Nm> = cells.iter().map(|c| c.c.y).collect();
         ys.dedup();
         let per_row = (cells.len() / ys.len().max(1)).max(1) as i64;
         let by_row = matches!(o.order, DotOrder::EachRow | DotOrder::EachRowUp);
         let sizes = self.dot_sizes(cells.len() as i64, per_row, by_row);
-        for (i, (c, n)) in cells.iter().zip(&numbers).enumerate() {
-            let i = i as i64;
+        let sizes_of = |i: i64| {
             // With more sizes than a row holds, whole rows repeat; with fewer,
             // each row starts again.
             let k = match by_row {
@@ -533,12 +713,30 @@ impl<'a> Draw<'a> {
                 Some(s) => (large - k * self.at(s)).max(small.min(large)),
                 None => large - scaled(k, large - small, (sizes - 1).max(1)),
             };
-            let size = size / 2 * 2;
-            self.shape(Role::Dot, c.c, size);
-            let edge = (size / 2 + stroke).max(self.at(self.cfg.aim.dot) / 2);
-            self.label(n, c.c, edge, o.number_side);
+            size / 2 * 2
+        };
+        let each: Vec<Nm> = (0..cells.len() as i64).map(sizes_of).collect();
+        let mut far = Reach::default();
+        for ((c, n), size) in cells.iter().zip(&numbers).zip(&each) {
+            let one = (*size, stroke);
+            let r = self.radius(one);
+            let reach = self.labelled(r, std::slice::from_ref(n), o.number_side);
+            self.note(c.c, one, r, reach);
+            far = far.max(reach);
         }
-        (cells, reach)
+        if self.counting {
+            return (cells, far);
+        }
+        for ((c, n), size) in cells.iter().zip(&numbers).zip(&each) {
+            self.dot(c.c, *size, n);
+        }
+        (cells, far)
+    }
+
+    fn dot(&mut self, c: P, size: Nm, number: &Option<Label>) {
+        self.shape(Role::Dot, c, size);
+        let edge = self.radius((size, self.aim_stroke()));
+        self.label(number, c, edge, self.cfg.options.dots.number_side);
     }
 
     /// How many sizes run from the largest dot to the smallest before they
@@ -578,29 +776,13 @@ impl<'a> Draw<'a> {
         let bull = self.at(o.bull) / 2;
         let r = (bull + wt(self.line) / 2).max(self.aim_reach());
         let fields = card::per_load(self.cfg);
-        let block = |share: Nm| match fields.len() {
-            0 => (0, 0),
-            n => Self::field_block(n, share),
-        };
-        let with_fields = |mut reach: Reach, (w, h): (Nm, Nm)| {
-            if h > 0 {
-                reach.side = reach.side.max(w / 2);
-                reach.down += self.near() + h;
-            }
-            reach
-        };
-        // The room beside each load doesn't depend on what is under it, and
-        // decides how wide that can be.
-        let (_, cols, pitch) = self.place.suited(with_fields(Reach::all(r), block(0)));
-        let room = self.place.room.w();
-        let share = match l.cols {
-            0 if cols == 1 => pitch.max(room) - GAP,
-            0 => pitch - GAP,
-            n => room / n - GAP,
-        };
+        let share = self.load_share(r, fields.len());
+        let block = Self::block(fields.len(), share);
+        let beside = self.with_fields(Reach::all(r), Self::block(fields.len(), 0));
+        let cols = self.place.suited(beside).1;
         let lines = vec!["8".into(); 1 + usize::from(o.shots > 0)];
         let tallest = [Label::new(lines, self.text, share)];
-        let nominal = with_fields(self.labelled(r, &tallest, o.label_side), block(share));
+        let nominal = self.with_fields(self.labelled(r, &tallest, o.label_side), block);
         let rows = self.place.suited(nominal).0;
         let asked = self.asked(few_loads((l.rows, l.cols), (rows, cols)));
         // How many loads fit depends on the labels, and what the labels say on
@@ -611,27 +793,72 @@ impl<'a> Draw<'a> {
         let (labels, reach, cells) = loop {
             let labels = self.load_labels(page, n, share);
             let reach = self.labelled(r, &labels, o.label_side);
-            need = need.max(with_fields(reach, block(share)));
+            let reach = self.with_fields(reach, block);
+            need = need.max(reach);
             let cells = self.place.grid(rows, cols, need);
             if cells.len() as i64 == n || cells.is_empty() {
-                break (labels, need, cells);
+                break (labels, reach, cells);
             }
             n = cells.len() as i64;
         };
         self.counted_grid(&cells, asked, "bull");
+        let one = self.one();
+        cells.iter().for_each(|c| self.note(c.c, one, r, reach));
         if self.counting {
             return (cells, reach);
         }
         for (c, label) in cells.iter().zip(&labels) {
-            self.rings(c.c, (1..=o.rings).map(|k| scaled(k, bull, o.rings)));
-            self.aim(c.c);
-            self.label(label, c.c, r, o.label_side);
-            if !fields.is_empty() {
-                let (w, h) = block(share);
-                self.fields(p(c.c.x, c.c.y + reach.down - h), w, &fields);
-            }
+            self.load(c.c, r, label, reach.down, (block, &fields));
         }
         (cells, reach)
+    }
+
+    /// The width each load has for its label and boxes. It doesn't depend on
+    /// what is under the load, and decides how wide that can be.
+    fn load_share(&self, r: Nm, fields: usize) -> Nm {
+        let beside = self.with_fields(Reach::all(r), Self::block(fields, 0));
+        let (_, cols, pitch) = self.place.suited(beside);
+        let room = self.place.room.w();
+        match self.cfg.layout.cols {
+            0 if cols == 1 => pitch.max(room) - GAP,
+            0 => pitch - GAP,
+            n => room / n - GAP,
+        }
+    }
+
+    /// Size of the boxes under a load, if it has any.
+    fn block(fields: usize, share: Nm) -> (Nm, Nm) {
+        match fields {
+            0 => (0, 0),
+            n => Self::field_block(n, share),
+        }
+    }
+
+    fn with_fields(&self, mut reach: Reach, (w, h): (Nm, Nm)) -> Reach {
+        if h > 0 {
+            reach.side = reach.side.max(w / 2);
+            reach.down += self.near() + h;
+        }
+        reach
+    }
+
+    /// One load, with its boxes ending `down` from its centre.
+    fn load(
+        &mut self,
+        c: P,
+        r: Nm,
+        label: &Option<Label>,
+        down: Nm,
+        ((w, h), fields): ((Nm, Nm), &[FieldId]),
+    ) {
+        let o = &self.cfg.options.load;
+        let bull = self.at(o.bull) / 2;
+        self.rings(c, (1..=o.rings).map(|k| scaled(k, bull, o.rings)));
+        self.aim(c);
+        self.label(label, c, r, o.label_side);
+        if !fields.is_empty() {
+            self.fields(p(c.x, c.y + down - h), w, fields);
+        }
     }
 
     /// Labels for one sheet of `n` loads. What doesn't fit under every load is
@@ -755,7 +982,7 @@ impl<'a> Draw<'a> {
             self.place.spacing.1 = self.place.spacing.1.or(s);
         }
         let below = LabelSide::Below;
-        let (cells, reach, numbers) = if o.count > 0 {
+        let cells = if o.count > 0 {
             let numbers = self.numbers(o.count);
             let reach = self.labelled(r, &numbers, below);
             let room = self.place.room;
@@ -774,7 +1001,7 @@ impl<'a> Draw<'a> {
                 let fewer = again.len() as i64 + 1..o.count;
                 Some(fewer.rev().find_map(one).unwrap_or(again))
             });
-            (cells.unwrap_or_default(), reach, numbers)
+            cells.unwrap_or_default()
         } else {
             let any = self.numbered(r, below);
             let (mut rows, cols) = match o.pattern {
@@ -795,30 +1022,42 @@ impl<'a> Draw<'a> {
                 let reach = self.labelled(r, &numbers, below);
                 let cells = self.place.pattern(&at, reach, true);
                 if cells.is_some() || rows <= 1 {
-                    break (cells.unwrap_or_default(), reach, numbers);
+                    break cells.unwrap_or_default();
                 }
                 rows -= 1;
             }
         };
+        let numbers = self.numbers(cells.len() as i64);
+        let reach = self.labelled(r, &numbers, below);
+        let at: Vec<P> = cells.iter().map(|c| c.c).collect();
+        let cells = self.place.share(&at, reach);
         let typed = o.pattern == Pattern::Grid && l.rows > 0 && l.cols > 0;
         let asked = match o.count {
             0 => typed.then_some(l.rows * l.cols),
             n => Some(n),
         };
         self.counted(cells.len() as i64, asked, "bull");
+        let one = self.one();
+        cells.iter().for_each(|c| self.note(c.c, one, r, reach));
         if self.counting {
             return (cells, reach);
         }
         for (c, label) in cells.iter().zip(&numbers) {
-            let gaps = (o.rings - 1).max(1);
-            self.rings(
-                c.c,
-                (0..o.rings).map(|k| outer - scaled(k, outer - inner, gaps)),
-            );
-            self.aim(c.c);
-            self.label(label, c.c, r, LabelSide::Below);
+            self.bull(c.c, r, label);
         }
         (cells, reach)
+    }
+
+    fn bull(&mut self, c: P, r: Nm, label: &Option<Label>) {
+        let o = &self.cfg.options.bull;
+        let (outer, inner) = (self.at(o.outer) / 2, self.at(o.inner) / 2);
+        let gaps = (o.rings - 1).max(1);
+        self.rings(
+            c,
+            (0..o.rings).map(|k| outer - scaled(k, outer - inner, gaps)),
+        );
+        self.aim(c);
+        self.label(label, c, r, LabelSide::Below);
     }
 
     /// At most `n` bulls with the pattern repeated over the sheet.

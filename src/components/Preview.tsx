@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { host, type Field, type LengthUnit } from "../lib/api";
+import { host, type Field, type LengthUnit, type View } from "../lib/api";
 import { cn } from "../lib/cn";
 import { fadeIn, still } from "../lib/motion";
 import { useActions, useApp } from "../lib/store";
@@ -276,6 +276,22 @@ const UPDATE_NOTES = {
   off: "",
 };
 
+/** A frame around the target the panel is about. Only on screen. */
+const Picked = memo(function Picked({ box, w, h }: { box: View["covers"][number]; w: number; h: number }) {
+  if (!box) return null;
+  const [x0, y0, x1, y1] = box;
+  const at = (v: number, all: number) => `${(v / all) * 100}%`;
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div
+        data-picked
+        className="absolute outline-2 outline-offset-2 outline-ink outline-dashed"
+        style={{ left: at(x0, w), top: at(y0, h), width: at(x1 - x0, w), height: at(y1 - y0, h) }}
+      />
+    </div>
+  );
+});
+
 type Cursor = [number, number] | null;
 type Report = RefObject<(c: Cursor) => void>;
 
@@ -362,7 +378,7 @@ function useDensity() {
 }
 
 export function Preview() {
-  const { view } = useApp();
+  const { view, act, showPane } = useApp();
   const zoom = useZoom();
   const ppi = useScreenPpi();
   const density = useDensity();
@@ -514,6 +530,25 @@ export function Preview() {
     };
   }, [jump]);
 
+  /** Where the button went down, while it could still be a click. */
+  const press = useRef<[number, number] | null>(null);
+  /** The smallest target under the pointer, for one inside another's label. */
+  const pick = (e: React.PointerEvent) => {
+    const p = paper.current?.getBoundingClientRect();
+    if (!p) return;
+    const [cx, cy] = [((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h];
+    const area = (n: number) => {
+      const c = view.covers[n];
+      return c ? (c[2] - c[0]) * (c[3] - c[1]) : Infinity;
+    };
+    const hit = view.covers
+      .flatMap((c, n) => (c && cx >= c[0] && cx <= c[2] && cy >= c[1] && cy <= c[3] ? [n] : []))
+      .sort((a, b) => area(a) - area(b))[0];
+    if (hit === undefined) return;
+    showPane("target");
+    if (hit !== view.hand?.picked) void act("pick_target", { target: hit });
+  };
+
   const grab = useRef<[number, number] | null>(null);
   const drop = () => {
     grab.current = null;
@@ -533,11 +568,14 @@ export function Preview() {
           const onBar = e.clientX - a.x >= room[0] || e.clientY - a.y >= room[1];
           if (e.button > 1 || onBar) return;
           grab.current = [e.clientX, e.clientY];
+          press.current = e.button === 0 && !space ? grab.current : null;
           setHeld(true);
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
           const from = grab.current;
+          const start = press.current;
+          if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 4) press.current = null;
           if (from) {
             e.currentTarget.scrollLeft -= e.clientX - from[0];
             e.currentTarget.scrollTop -= e.clientY - from[1];
@@ -547,6 +585,10 @@ export function Preview() {
           if (!p) return;
           const [cx, cy] = [((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h];
           report.current(cx >= 0 && cy >= 0 && cx <= w && cy <= h ? [cx, cy] : null);
+        }}
+        onPointerUp={(e) => {
+          if (press.current) pick(e);
+          press.current = null;
         }}
         onLostPointerCapture={drop}
         onPointerLeave={() => report.current(null)}
@@ -558,6 +600,9 @@ export function Preview() {
             style={{ left: x, top: y, width: pw, height: ph }}
           >
             <Sheet svg={view.svg} label={view.title} step={step} />
+            {view.hand && view.hand.total > 0 && (
+              <Picked box={view.covers[view.hand.picked] ?? null} w={w} h={h} />
+            )}
             <Ruler length={w} size={pw} unit={view.length_unit} from={left} to={right} />
             <Ruler down length={h} size={ph} unit={view.length_unit} from={top} to={bottom} />
           </div>

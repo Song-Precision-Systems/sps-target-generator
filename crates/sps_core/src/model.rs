@@ -223,6 +223,22 @@ impl Default for Grid {
 /// Rows or columns. A 120 in tiled sheet has room for about 60 of 1 in dots.
 pub const MOST_ROWS: i64 = 100;
 
+/// Targets that can be placed by hand on one sheet.
+pub const MOST_SPOTS: usize = 400;
+
+/// One target placed by hand. What is None is as it is for all of them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Spot {
+    /// Right of and below the middle of the target area.
+    pub x: Nm,
+    pub y: Nm,
+    pub size: Option<Size>,
+    pub line: Option<u32>,
+    pub shape: Option<AimShape>,
+    pub dot: Option<Size>,
+}
+
 /// Where targets sit. Shared by every style.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -240,6 +256,9 @@ pub struct Layout {
     pub numbering: bool,
     pub line_weight: u32,
     pub text_size: u32,
+    /// Every target is where `spots` says, instead of in rows and columns.
+    pub custom: bool,
+    pub spots: Vec<Spot>,
 }
 
 impl Default for Layout {
@@ -256,6 +275,8 @@ impl Default for Layout {
             numbering: false,
             line_weight: 1000,
             text_size: 8000,
+            custom: false,
+            spots: Vec::new(),
         }
     }
 }
@@ -756,7 +777,48 @@ impl StyleState {
     }
 }
 
+impl Style {
+    /// Whether it is made of separate targets that can go anywhere.
+    pub fn has_spots(self) -> bool {
+        use Style::*;
+        matches!(self, SightIn | DotDrill | LoadDev | MultiBull | AimGrid)
+    }
+}
+
 impl Config {
+    /// Whether the targets are where someone put them.
+    pub fn by_hand(&self) -> bool {
+        self.layout.custom && self.style.has_spots()
+    }
+
+    /// The settings that one target placed by hand is drawn with.
+    pub fn look(&self, s: &Spot) -> Self {
+        let mut c = self.clone();
+        let (o, d) = (&mut c.options, self.distance);
+        if let Some(size) = s.size {
+            match self.style {
+                Style::DotDrill => o.dots.largest = size,
+                Style::LoadDev => o.load.bull = size,
+                Style::MultiBull => {
+                    // The rings inside keep their share of it.
+                    let (inner, outer) = (o.bull.inner.at(d), o.bull.outer.at(d));
+                    o.bull.inner = Size::nm(scaled(inner / 2, size.at(d), outer) * 2);
+                    o.bull.outer = size;
+                }
+                _ => c.aim.size = size,
+            }
+        }
+        if let Some(line) = s.line {
+            match self.style {
+                Style::LoadDev | Style::MultiBull => c.layout.line_weight = line,
+                _ => c.aim.weight = line,
+            }
+        }
+        c.aim.shape = s.shape.unwrap_or(c.aim.shape);
+        c.aim.dot = s.dot.unwrap_or(c.aim.dot);
+        c
+    }
+
     pub fn with_style(style: Style) -> Self {
         let mut c = Self::default();
         c.switch_style(style);
@@ -967,6 +1029,19 @@ impl Config {
         clamp(&mut l.offset_x, -20 * IN, 20 * IN);
         clamp(&mut l.offset_y, -20 * IN, 20 * IN);
         l.text_size = l.text_size.clamp(4_000, 36_000);
+        l.spots.truncate(MOST_SPOTS);
+        l.custom &= !l.spots.is_empty();
+        for s in &mut l.spots {
+            clamp(&mut s.x, -60 * IN, 60 * IN);
+            clamp(&mut s.y, -60 * IN, 60 * IN);
+            if let Some(size_of) = &mut s.size {
+                size(size_of, MM / 2, d);
+            }
+            if let Some(dot) = &mut s.dot {
+                size(dot, 0, d);
+            }
+            s.line = s.line.map(|w| w.clamp(50, 20_000));
+        }
         size(&mut self.aim.size, 0, d);
         size(&mut self.aim.dot, 0, d);
         let o = &mut self.options;
@@ -1098,6 +1173,11 @@ impl StyleState {
             .flatten()
         {
             convert(s, unit);
+        }
+        for s in &mut self.layout.spots {
+            for s in [&mut s.size, &mut s.dot].into_iter().flatten() {
+                convert(s, unit);
+            }
         }
     }
 }

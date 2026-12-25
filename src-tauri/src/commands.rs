@@ -68,6 +68,32 @@ pub fn nudge(s: Shared, id: String, steps: i64) -> Reply<View> {
     then(&s, |s| s.change(step, |c| fields::nudge(c, &id, steps)))
 }
 
+/// Move a slider to step `to`. `visit` is one drag, which undoes as one step.
+#[tauri::command]
+pub fn slide(s: Shared, id: String, to: i64, visit: u32) -> Reply<View> {
+    then(&s, |s| {
+        s.change(Step::Typing(visit), |c| fields::slide(c, &id, to))
+    })
+}
+
+#[tauri::command]
+pub fn pick_target(s: Shared, target: usize) -> Reply<View> {
+    then(&s, |s| {
+        s.pick_target(target);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn add_target(s: Shared) -> Reply<View> {
+    then(&s, |s| s.add_target())
+}
+
+#[tauri::command]
+pub fn remove_target(s: Shared) -> Reply<View> {
+    then(&s, |s| s.remove_target())
+}
+
 #[tauri::command]
 pub fn reorder(s: Shared, from: String, to: String) -> Reply<View> {
     let (from, to) = (field_id(&from)?, field_id(&to)?);

@@ -2,6 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type LengthUnit = "in" | "cm" | "mm";
 
+/** A slider, counted in whole steps. The core knows what a step is. */
+export interface Slide {
+  min: number;
+  max: number;
+  /** Between two steps for a typed value that is not on one. */
+  at: number;
+}
+
 export interface Field {
   id: string;
   label: string;
@@ -14,6 +22,7 @@ export interface Field {
   more: boolean;
   /** What it does, for the info icon. */
   help: string;
+  slide: Slide | null;
 }
 
 export interface CardRow {
@@ -54,6 +63,10 @@ export interface View {
   summary: string;
   /** Said when a typed number of targets does not fit. */
   short: string | null;
+  /** Placing targets one by one, for styles that can. `total` is 0 when off. */
+  hand: { custom: Field; picked: number; total: number; fields: Field[] } | null;
+  /** Left, top, right and bottom of each of those on this sheet, in inches. */
+  covers: ([number, number, number, number] | null)[];
   angle_squares: string[];
   can_undo: boolean;
   can_redo: boolean;
@@ -75,6 +88,11 @@ export interface Changes {
   edit: { id: string; value: string; visit?: number };
   cancel_typing: { visit: number };
   nudge: { id: string; steps: number };
+  /** `visit` is one drag, which undoes as one step. */
+  slide: { id: string; to: number; visit: number };
+  pick_target: { target: number };
+  add_target: undefined;
+  remove_target: undefined;
   reorder: { from: string; to: string };
   history: { back: boolean };
   show_page: { page: number };

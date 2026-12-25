@@ -37,6 +37,16 @@ impl Reach {
         }
     }
 
+    /// What a target at `c` covers.
+    pub fn around(&self, c: P) -> Rect {
+        Rect {
+            x0: c.x - self.side,
+            y0: c.y - self.up,
+            x1: c.x + self.side,
+            y1: c.y + self.down,
+        }
+    }
+
     /// Far enough for both.
     pub fn max(self, o: Self) -> Self {
         Self {
@@ -381,24 +391,43 @@ impl<'a> Placer<'a> {
         r
     }
 
-    fn cells(&self, at: &[(i64, i64)], x: (Nm, Nm), y: (Nm, Nm), r: Reach) -> Vec<Cell> {
-        let l = &self.cfg.layout;
-        let (dx, dy) = if l.auto_centre {
-            (0, 0)
-        } else {
-            (l.offset_x, l.offset_y)
+    /// What positions are measured from: the middle, or where that was moved.
+    pub fn origin(&self) -> P {
+        let (l, mid) = (&self.cfg.layout, self.room.centre());
+        match l.auto_centre {
+            true => mid,
+            false => p(mid.x + l.offset_x, mid.y + l.offset_y),
+        }
+    }
+
+    /// The space around each target placed by hand: even on both sides, and
+    /// clear of the edges and the other targets. As between rows and columns, a
+    /// target keeps to its half both ways if it still fits in that, or else
+    /// only the way the other one is farther.
+    pub fn share(&self, at: &[P], r: Reach) -> Vec<Cell> {
+        let (u, tall) = (self.room, r.up.max(r.down));
+        let room = |c: P| {
+            let (mut hx, mut hy) = ((c.x - u.x0).min(u.x1 - c.x), (c.y - u.y0).min(u.y1 - c.y));
+            for o in at.iter().filter(|o| **o != c) {
+                let (dx, dy) = ((o.x - c.x).abs(), (o.y - c.y).abs());
+                let (sx, sy) = ((dx - GAP) / 2, (dy - GAP) / 2);
+                if dx >= dy || sx >= r.side {
+                    hx = hx.min(sx);
+                }
+                if dx < dy || sy >= tall {
+                    hy = hy.min(sy);
+                }
+            }
+            Rect::around(c, hx.max(0), hy.max(0))
         };
-        let (mid, u) = (self.room.centre(), self.room);
+        at.iter().map(|&c| Cell { c, room: room(c) }).collect()
+    }
+
+    fn cells(&self, at: &[(i64, i64)], x: (Nm, Nm), y: (Nm, Nm), r: Reach) -> Vec<Cell> {
+        let (mid, u) = (self.origin(), self.room);
         at.iter()
-            .map(|&(i, j)| p(mid.x + i * (x.0 / 2) + dx, mid.y + j * (y.0 / 2) + y.1 + dy))
-            .filter(|c| {
-                u.contains(&Rect {
-                    x0: c.x - r.side,
-                    y0: c.y - r.up,
-                    x1: c.x + r.side,
-                    y1: c.y + r.down,
-                })
-            })
+            .map(|&(i, j)| p(mid.x + i * (x.0 / 2), mid.y + j * (y.0 / 2) + y.1))
+            .filter(|c| u.contains(&r.around(*c)))
             .map(|c| {
                 let half = |pitch: Nm, single: bool| match single {
                     true => Nm::MAX,

@@ -1,7 +1,7 @@
 /* The app's building blocks: shadcn-style wrappers over Radix, drawn like the site. */
 
 import { Check, ChevronDown, Info as InfoIcon } from "lucide-react";
-import { Checkbox as RCheckbox, Select as RSelect, Switch as RSwitch, ToggleGroup, Tooltip } from "radix-ui";
+import { Checkbox as RCheckbox, Select as RSelect, Slider as RSlider, Switch as RSwitch, ToggleGroup, Tooltip } from "radix-ui";
 import { memo, useId, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../lib/cn";
@@ -102,7 +102,7 @@ export function Chip({ className, ...rest }: ComponentProps<"button">) {
     <button
       type="button"
       className={cn(
-        "h-6.5 shrink-0 rounded-[4px] border border-line px-2 text-xs text-fg transition-colors duration-150 hover:border-edge hover:bg-raised",
+        "h-6.5 shrink-0 rounded-[4px] border border-line px-2 text-xs text-fg transition-colors duration-150 hover:border-edge hover:bg-raised disabled:pointer-events-none disabled:opacity-40",
         className,
       )}
       {...rest}
@@ -204,6 +204,54 @@ export function Select({
         </RSelect.Content>
       </RSelect.Portal>
     </RSelect.Root>
+  );
+}
+
+/** A track filled from its start, or from the middle when it goes both ways. */
+export function Slider({
+  label,
+  text,
+  min,
+  max,
+  at,
+  onSlide,
+  onDone,
+}: {
+  label: string;
+  /** The value as people read it. */
+  text: string;
+  min: number;
+  max: number;
+  at: number;
+  onSlide: (to: number) => void;
+  onDone: () => void;
+}) {
+  const part = (v: number) => ((v - min) / (max - min)) * 100;
+  const from = part(Math.min(Math.max(0, min), max));
+  const [a, b] = [Math.min(from, part(at)), Math.max(from, part(at))];
+  return (
+    <RSlider.Root
+      min={min}
+      max={max}
+      step={1}
+      value={[at]}
+      onValueChange={([to]) => to !== undefined && onSlide(to)}
+      onValueCommit={onDone}
+      className="relative flex h-5 w-full touch-none items-center"
+    >
+      {/* Inset by half the thumb, which is how far its middle can go. */}
+      <RSlider.Track className="relative mx-1.5 h-0.5 flex-1 rounded-full bg-edge">
+        <span className="absolute inset-y-0 rounded-full bg-bone" style={{ left: `${a}%`, width: `${b - a}%` }} />
+        {min < 0 && max > 0 && (
+          <span className="absolute -top-0.5 h-1.5 w-px -translate-x-1/2 bg-mute" style={{ left: `${from}%` }} />
+        )}
+      </RSlider.Track>
+      <RSlider.Thumb
+        aria-label={`${label} Slider`}
+        aria-valuetext={text}
+        className="block size-3 rounded-full bg-bone transition-colors duration-150 hover:bg-fg"
+      />
+    </RSlider.Root>
   );
 }
 

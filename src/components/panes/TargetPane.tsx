@@ -6,7 +6,7 @@ import type { CardRow, Field } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { useActions, useApp } from "../../lib/store";
 import { FieldList, FieldRow, Row, TextValue } from "../fields";
-import { Checkbox, Info, Section } from "../ui";
+import { Checkbox, Chip, Info, Section, Select } from "../ui";
 
 const tiling = (f: Field) => f.id.startsWith("/tile/");
 
@@ -127,6 +127,47 @@ const FillIn = memo(function FillIn({ rows }: { rows: CardRow[] }) {
   );
 });
 
+/** Moving and sizing targets one by one. */
+function Placing() {
+  const { view } = useApp();
+  const { act } = useActions();
+  const id = useId();
+  const { hand } = view;
+  if (!hand) return null;
+  const { picked, total } = hand;
+  return (
+    <Section title="Layout">
+      <FieldRow field={hand.custom} />
+      {total > 0 && (
+        <>
+          <Row
+            label="Target"
+            help="The target these settings are for. You can also click one on the sheet."
+            htmlFor={id}
+          >
+            <Select
+              id={id}
+              label="Target"
+              value={String(picked)}
+              options={Array.from({ length: total }, (_, i) => [String(i), `${i + 1} of ${total}`])}
+              onChange={(v) => void act("pick_target", { target: Number(v) })}
+            />
+          </Row>
+          {hand.fields.map((f) => (
+            <FieldRow key={f.id} field={f} />
+          ))}
+          <div className="grid grid-cols-2 gap-2 pt-2.5 pb-1">
+            <Chip onClick={() => void act("add_target")}>Add Target</Chip>
+            <Chip disabled={total < 2} onClick={() => void act("remove_target")}>
+              Remove Target
+            </Chip>
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}
+
 /** The open target: its options, data card and sheet. */
 export function TargetPane() {
   const { view } = useApp();
@@ -136,6 +177,7 @@ export function TargetPane() {
   const tiled = view.sheet.find((f) => f.id === "/tile/on")?.value === "true";
   return (
     <>
+      <Placing key={view.style} />
       <Section title={`${view.title} Options`}>
         <FieldList key={view.style} fields={view.options} />
       </Section>
