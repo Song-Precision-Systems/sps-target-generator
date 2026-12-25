@@ -1,0 +1,20 @@
+[package]
+name = "sps_export"
+description = "PDF, PNG and SVG output for SPS Target Generator"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sps_core.workspace = true
+pdf-writer = "0.12"
+png = "0.17"
+resvg = { version = "0.45", default-features = false }
+svg2pdf = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+lopdf = { version = "0.48", default-features = false }
+proptest = "1"

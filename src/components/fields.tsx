@@ -1,0 +1,289 @@
+/* Settings from the core as inline rows. */
+
+import { memo, useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { toast } from "sonner";
+import type { Field } from "../lib/api";
+import { cn } from "../lib/cn";
+import { useActions, useApp } from "../lib/store";
+import { Info, Segmented, Select, Switch } from "./ui";
+
+/** Label on the left, value on the right, a hairline below. An error hangs
+    under the row, so nothing moves while the user is clicking. */
+export function Row({
+  label,
+  help,
+  children,
+  error,
+  htmlFor,
+}: {
+  label: string;
+  help: string;
+  children: ReactNode;
+  error?: string;
+  htmlFor?: string;
+}) {
+  return (
+    <div className="relative border-b border-line">
+      <div className="flex h-9 items-center justify-between gap-3">
+        <span className="flex shrink-0 items-center gap-1.5">
+          <label htmlFor={htmlFor} className="text-[13px] text-dim">
+            {label}
+          </label>
+          <Info label={label} text={help} />
+        </span>
+        {children}
+      </div>
+      {error && (
+        <p
+          role="alert"
+          className="pointer-events-none absolute top-full right-0 z-10 rounded-[4px] border border-edge bg-raised px-2 py-1 text-xs text-fg"
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+let visits = 0;
+
+/** Wait this long after a keystroke before redrawing. */
+const PAUSE = 60;
+/** Wheel travel for one nudge; a touchpad sends many small pieces. */
+const NOTCH = 50;
+
+/**
+ * Type to change: the sheet follows along. Enter or leaving the field settles
+ * it, Escape puts it back. Arrow keys and the wheel nudge, ten times as far
+ * with Shift.
+ */
+export function TextValue({
+  id,
+  htmlId,
+  label,
+  value,
+  nudge,
+  list,
+  placeholder,
+  error,
+  onError,
+  hug,
+  className,
+}: {
+  id: string;
+  htmlId?: string;
+  label: string;
+  value: string;
+  nudge?: boolean;
+  list?: string;
+  placeholder?: string;
+  error?: string;
+  /** Shows errors; without it they are toasts. */
+  onError?: (e: string) => void;
+  /** Exactly as wide as the text. */
+  hug?: boolean;
+  className?: string;
+}) {
+  const { view, run } = useApp();
+  // What is being typed. Null = show the setting itself.
+  const [draft, setDraft] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const visit = useRef(0);
+  const timer = useRef(0);
+  const refused = useRef(false);
+  const text = draft ?? value;
+
+  /** Send what was typed. A refused value puts the sheet back as it was. */
+  const send = async (typed: string) => {
+    clearTimeout(timer.current);
+    const now = visit.current;
+    const problem = await run("edit", { id, value: typed, visit: now });
+    if (problem) {
+      refused.current = true;
+      await run("cancel_typing", { visit: now });
+    }
+    return problem;
+  };
+
+  const commit = async () => {
+    if (draft === null) return true;
+    const problem = await send(draft);
+    visit.current = ++visits;
+    if (!problem) setDraft((d) => (d === draft ? null : d));
+    if (onError) onError(problem ?? "");
+    else if (problem) {
+      toast.error(problem);
+      setDraft(null);
+    }
+    return !problem;
+  };
+
+  // A refused value stays on show until something else changes.
+  useEffect(() => {
+    if (refused.current) refused.current = false;
+    else if (document.activeElement !== input.current) {
+      setDraft(null);
+      onError?.("");
+    }
+  }, [view, onError]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const step = useRef((_: number) => {});
+  step.current = async (steps: number) => {
+    if (!(await commit())) return;
+    const problem = await run("nudge", { id, steps });
+    if (problem) (onError ?? toast.error)(problem);
+  };
+
+  // React's wheel listener is passive, so it can't stop the panel scrolling.
+  useEffect(() => {
+    const el = input.current;
+    if (!el || !nudge) return;
+    let travel = 0;
+    const wheel = (e: WheelEvent) => {
+      if (document.activeElement !== el || e.ctrlKey) return;
+      e.preventDefault();
+      const d = e.deltaY || e.deltaX;
+      if (d * travel < 0) travel = 0;
+      travel += d;
+      if (Math.abs(travel) < NOTCH) return;
+      step.current((travel < 0 ? 1 : -1) * (e.shiftKey ? 10 : 1));
+      travel = 0;
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [nudge]);
+
+  return (
+    <input
+      ref={input}
+      id={htmlId}
+      aria-label={label}
+      aria-invalid={!!error}
+      data-setting={draft === null ? "settled" : "typing"}
+      list={list}
+      placeholder={placeholder}
+      value={text}
+      spellCheck={false}
+      autoComplete="off"
+      style={hug ? { width: `${Math.max(1, text.length)}ch` } : undefined}
+      onChange={(e) => {
+        const typed = e.target.value;
+        setDraft(typed);
+        onError?.("");
+        clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void send(typed), PAUSE);
+      }}
+      onFocus={(e) => {
+        visit.current = ++visits;
+        e.target.select();
+      }}
+      onBlur={() => void commit()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") void commit();
+        else if (e.key === "Escape" && draft !== null) {
+          e.stopPropagation();
+          clearTimeout(timer.current);
+          setDraft(null);
+          onError?.("");
+          void run("cancel_typing", { visit: visit.current });
+        } else if (nudge && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+          e.preventDefault();
+          step.current((e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+        }
+      }}
+      className={cn(
+        "-mr-1.5 h-7 min-w-0 flex-1 rounded-[4px] bg-transparent px-1.5 text-right font-mono text-[13px] text-ellipsis text-fg placeholder:text-mute hover:bg-raised focus:bg-raised focus-visible:outline-offset-0",
+        hug && "mr-0 box-content h-6 flex-none px-0 hover:bg-transparent",
+        className,
+      )}
+    />
+  );
+}
+
+/** Any setting from the core, as one inline row. */
+export const FieldRow = memo(function FieldRow({ field }: { field: Field }) {
+  const { edit } = useActions();
+  const [error, setError] = useState("");
+  const id = useId();
+  return (
+    <Row label={field.label} help={field.help} error={error} htmlFor={id}>
+      {field.kind === "toggle" ? (
+        <Switch
+          id={id}
+          label={field.label}
+          on={field.value === "true"}
+          onChange={(on) => void edit(field.id, String(on))}
+        />
+      ) : field.kind === "choice" ? (
+        <Select
+          id={id}
+          label={field.label}
+          value={field.value}
+          options={field.options}
+          onChange={(v) => void edit(field.id, v)}
+        />
+      ) : (
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-1">
+          {field.kind === "color" && (
+            <span
+              aria-hidden
+              className="size-3.5 shrink-0 rounded-[3px] border border-edge"
+              style={{ background: field.value }}
+            />
+          )}
+          <TextValue
+            id={field.id}
+            htmlId={id}
+            label={field.label}
+            value={field.value}
+            nudge={field.nudge}
+            error={error}
+            onError={setError}
+            placeholder={field.empty}
+            className={field.kind === "color" ? "max-w-24" : ""}
+          />
+        </span>
+      )}
+    </Row>
+  );
+});
+
+/** A setting with a few choices, all on show. */
+export const Choices = memo(function Choices({ field, label }: { field: Field; label: string }) {
+  const { edit } = useActions();
+  return (
+    <Segmented
+      label={label}
+      value={field.value}
+      options={field.options}
+      onChange={(v) => void edit(field.id, v)}
+    />
+  );
+});
+
+/** Main fields, with the rest behind "More". */
+export const FieldList = memo(function FieldList({ fields }: { fields: Field[] }) {
+  const [open, setOpen] = useState(false);
+  const main = fields.filter((f) => !f.more);
+  const more = fields.filter((f) => f.more);
+  return (
+    <>
+      {main.map((f) => (
+        <FieldRow key={f.id} field={f} />
+      ))}
+      {more.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex h-9 w-full items-center text-[13px] text-dim hover:text-fg"
+        >
+          {open ? "Less" : "More"}
+        </button>
+      )}
+      {open && more.map((f) => <FieldRow key={f.id} field={f} />)}
+    </>
+  );
+});

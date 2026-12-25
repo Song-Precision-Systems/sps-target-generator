@@ -1,0 +1,556 @@
+//! What goes around the target: header, data card, footer, crop marks and
+//! tiled pages.
+
+use crate::card;
+use crate::fields::square_note;
+use crate::model::{Config, FieldId, GridStyle};
+use crate::place::wt;
+use crate::scene::{p, Anchor, Canvas, Group, Item, Rect, Role, Scene};
+use crate::targets::{self, Count};
+use crate::text::{self, Font, PT};
+use crate::units::{fmt_distance, Nm, IN, MM};
+
+const HEADER: Nm = IN / 2;
+const FOOTER: Nm = IN / 2;
+/// Between the grid and the data card.
+const CARD_GAP: Nm = IN / 5;
+/// Each extra line of a footer too narrow for one.
+const FOOTER_LINE: Nm = IN * 3 / 10;
+/// Kept free around the sheet for crop marks.
+const CROP: Nm = IN / 5;
+/// Tiled pages each way. A 10 ft target on Letter takes 19.
+const MOST_TILES: i64 = 20;
+
+/// The paper inside its margins and any crop marks, which go on `marks`.
+fn inside(cfg: &Config, marks: &mut Canvas) -> Rect {
+    let (w, h) = cfg.paper.dims();
+    let m = cfg.paper.margin;
+    let body = Rect {
+        x0: m,
+        y0: m,
+        x1: w - m,
+        y1: h - m,
+    };
+    // The smallest paper has no room to spare for them.
+    match cfg.sheet.crop_marks && body.w().min(body.h()) >= 2 * IN {
+        true => crop(marks, cfg, body),
+        false => body,
+    }
+}
+
+/// How many targets one sheet holds, as [`pages`] draws them.
+pub fn count(cfg: &Config) -> Count {
+    let mut body = inside(cfg, &mut Canvas::new(&cfg.ink));
+    if cfg.tile.on {
+        body = Tiling::new(cfg, body).all;
+    } else {
+        body.y1 -= Footer::new(cfg, body, "").height();
+    }
+    targets::count(cfg, share_out(cfg, body).0)
+}
+
+/// Every page of one target, and how many targets they show; `ladder` counts
+/// load development sheets. `only` picks one of the tiles.
+pub fn pages(cfg: &Config, today: &str, ladder: i64, only: Option<i64>) -> (Vec<Scene>, Count) {
+    let (w, h) = cfg.paper.dims();
+    let mut marks = Canvas::new(&cfg.ink);
+    let mut body = inside(cfg, &mut marks);
+    if cfg.tile.on {
+        return tiles(cfg, today, (ladder, only), body, &marks);
+    }
+    let foot = Footer::new(cfg, body, "");
+    let mut cv = marks;
+    foot.draw(&mut cv, cfg, body);
+    body.y1 -= foot.height();
+    let count = compose(&mut cv, cfg, body, today, ladder);
+    (vec![Scene::single(w, h, cv.items)], count)
+}
+
+/// How many pages one target takes.
+pub fn per_sheet(cfg: &Config) -> i64 {
+    if !cfg.tile.on {
+        return 1;
+    }
+    let t = Tiling::new(cfg, inside(cfg, &mut Canvas::new(&cfg.ink)));
+    t.across.count * t.down.count
+}
+
+fn has_header(r: Rect) -> bool {
+    r.h() >= 2 * HEADER
+}
+
+/// Header, grid with its targets, and data card, filling `r`.
+fn compose(cv: &mut Canvas, cfg: &Config, r: Rect, today: &str, ladder: i64) -> Count {
+    if has_header(r) {
+        header(cv, cfg, r);
+    }
+    let (target, card) = share_out(cfg, r);
+    let height = card::height(&card);
+    if height > 0 {
+        card::draw(cv, &card, r.x0, r.y1 - height, r.w(), today);
+    }
+    targets::draw(cv, cfg, target, ladder)
+}
+
+/// The target's part of `r`, and the settings with the card fields that fit.
+fn share_out(cfg: &Config, mut r: Rect) -> (Rect, Config) {
+    if has_header(r) {
+        r.y0 += HEADER;
+    }
+    // The target always keeps some room: card fields that would take it are
+    // left out, last ones first.
+    let least = (2 * IN).min(r.h() * 3 / 4);
+    let mut card = cfg.clone();
+    while card::height(&card) > 0 && card::height(&card) + CARD_GAP + least > r.h() {
+        let fields = card::card_fields(&card);
+        let last = fields
+            .iter()
+            .find(|f| **f == FieldId::Notes)
+            .or(fields.last());
+        match last.and_then(|id| card.card.field_mut(*id)) {
+            Some(f) => f.on = false,
+            None => break,
+        }
+    }
+    let height = card::height(&card);
+    if height > 0 {
+        r.y1 -= height + CARD_GAP;
+    }
+    // An even height puts the centre on a whole nanometre.
+    r.y1 = r.y0 + r.h() / 2 * 2;
+    (r, card)
+}
+
+fn header(cv: &mut Canvas, cfg: &Config, r: Rect) {
+    let s = &cfg.sheet;
+    let mut title = match s.title.trim() {
+        "" => cfg.style.label().to_uppercase(),
+        t => t.to_uppercase(),
+    };
+    if s.show_distance {
+        let d = fmt_distance(cfg.distance, cfg.units.distance).to_uppercase();
+        title = format!("{title}, {d}");
+    }
+    let note = if s.scale_note {
+        let (square, equals) = square_note(cfg);
+        let what = match cfg.grid.style {
+            GridStyle::None => "",
+            _ => "SQ ",
+        };
+        format!("{what}{square} = {equals}").to_uppercase()
+    } else {
+        String::new()
+    };
+
+    // The logo and name are always there. On narrow paper the type gets smaller,
+    // then the note goes, then the title is cut short or left out.
+    struct Piece<'a>(Font, Nm, i64, &'a str);
+    let logo = LOGO + LOGO_GAP;
+    let gap = |k: Nm| IN / 4 * k / 100;
+    let sizes = |k: Nm, note: &str| {
+        let brand_w = text::width(Font::Display, BRAND * k / 100, BRAND_TRACK, NAME);
+        let title_w = text::width(Font::Label, TITLE * k / 100, TITLE_TRACK, &title);
+        let note_w = text::width(Font::Mono, NOTE * k / 100, 0, note);
+        (brand_w + gap(k) + title_w, note_w)
+    };
+    let fits = |k: Nm, note: &str| {
+        let (left, right) = sizes(k, note);
+        logo + left + if note.is_empty() { 0 } else { right + IN / 5 } <= r.w()
+    };
+    let (k, note) = [note.as_str(), ""]
+        .into_iter()
+        .find_map(|note| {
+            let k = (13..=20).rev().map(|k| k * 5).find(|k| fits(*k, note))?;
+            Some((k, note))
+        })
+        .unwrap_or_else(|| {
+            let name = |k: Nm| text::width(Font::Display, BRAND * k / 100, BRAND_TRACK, NAME);
+            let k = (20..=65).rev().find(|k| logo + name(*k) <= r.w());
+            (k.unwrap_or(20), "")
+        });
+
+    let base = r.y0 + HEADER_BASE;
+    let mid = base - Font::Display.cap(BRAND) / 2;
+    cv.logo(p(r.x0 + LOGO / 2, mid), LOGO);
+    let base = mid + Font::Display.cap(BRAND * k / 100) / 2;
+    let mut x = r.x0 + logo;
+    let mut put = |x: Nm, anchor, t: Piece| {
+        let Piece(font, size, track, s) = t;
+        let size = size * k / 100;
+        cv.text(Role::Header, p(x, base), anchor, font, size, track, s)
+    };
+    x += put(
+        x,
+        Anchor::Start,
+        Piece(Font::Display, BRAND, BRAND_TRACK, NAME),
+    ) + gap(k);
+    let title = card::fit(
+        Font::Label,
+        TITLE * k / 100,
+        &title,
+        // `fit` leaves out letter spacing.
+        (r.x1 - x) - TITLE * k / 100 * TITLE_TRACK / 1000 * title.chars().count() as Nm,
+    );
+    if !title.is_empty() {
+        put(
+            x,
+            Anchor::Start,
+            Piece(Font::Label, TITLE, TITLE_TRACK, &title),
+        );
+    }
+    if !note.is_empty() {
+        put(r.x1, Anchor::End, Piece(Font::Mono, NOTE, 0, note));
+    }
+    let rule = r.y0 + HEADER_RULE;
+    cv.line(Role::Header, p(r.x0, rule), p(r.x1, rule), s.rule_weight);
+}
+
+/// On every target; not a setting.
+pub const NAME: &str = "SONG PRECISION SYSTEMS";
+pub const BRAND: Nm = 19 * PT / 2;
+pub const BRAND_TRACK: i64 = 140;
+pub const LOGO: Nm = IN * 4 / 15;
+pub const LOGO_GAP: Nm = IN / 9;
+/// From the top margin to the header's text and its line.
+pub const HEADER_BASE: Nm = IN * 23 / 100;
+pub const HEADER_RULE: Nm = IN * 9 / 25;
+const TITLE: Nm = 19 * PT / 2;
+const TITLE_TRACK: i64 = 100;
+pub const NOTE: Nm = 9 * PT;
+
+/// The scale bars and the note about printing at 100%.
+struct Footer {
+    /// 0 = none, 1 = the 1 in bar, 2 = both.
+    bars: usize,
+    /// Both bars side by side.
+    beside: bool,
+    note: String,
+    note_size: Nm,
+    note_room: Nm,
+    lines: Nm,
+}
+
+const BAR_TEXT: Nm = 9 * PT;
+/// Where the 25 mm bar starts when it shares a line.
+const SECOND_BAR: Nm = IN * 173 / 100;
+
+impl Footer {
+    fn new(cfg: &Config, body: Rect, sheet: &str) -> Self {
+        let note = Self::note(cfg, sheet);
+        let label = |s| IN / 12 + text::width(Font::Mono, BAR_TEXT, 0, s);
+        let both = SECOND_BAR + 25 * MM + label("25 MM");
+        let bars = if cfg.sheet.scale_bars { 2 } else { 0 };
+        let beside = both <= body.w();
+        let mut f = Self {
+            bars,
+            beside,
+            note,
+            note_size: 42 * PT / 5,
+            note_room: 0,
+            lines: 0,
+        };
+        let used = if bars > 0 { both + IN / 5 } else { 0 };
+        let width = |f: &Self| text::width(Font::Mono, f.note_size, 0, &f.note);
+        let shared = body.w() - used;
+        while width(&f) > shared.max(IN) && f.note_size > 6 * PT {
+            f.note_size -= PT / 2;
+        }
+        let own_line = bars > 0 && width(&f) > shared;
+        f.note_room = if own_line { body.w() } else { shared };
+        f.note = card::fit(Font::Mono, f.note_size, &f.note, f.note_room);
+        let bar_lines = match (bars, beside) {
+            (0, _) => 0,
+            (_, true) => 1,
+            _ => 2,
+        };
+        let note_lines = Nm::from(!f.note.is_empty() && (own_line || bars == 0));
+        f.lines = bar_lines + note_lines;
+        // A very small sheet keeps the bars and gives up the rest.
+        let most = body.h() * 11 / 20;
+        if f.height() > most && note_lines > 0 && bars > 0 {
+            f.note.clear();
+            f.lines -= 1;
+        }
+        if f.height() > most && f.lines > 1 {
+            f.bars = 1;
+            f.lines = 1;
+        }
+        f
+    }
+
+    fn note(cfg: &Config, sheet: &str) -> String {
+        let typed = cfg.sheet.footer_note.trim().to_uppercase();
+        match (typed.is_empty(), sheet.is_empty()) {
+            (false, false) => format!("{}. {sheet}", typed.trim_end_matches('.')),
+            _ => typed + sheet,
+        }
+    }
+
+    fn height(&self) -> Nm {
+        match self.lines {
+            0 => 0,
+            n => FOOTER + (n - 1) * FOOTER_LINE,
+        }
+    }
+
+    fn draw(&self, cv: &mut Canvas, cfg: &Config, body: Rect) {
+        let first = body.y1 - self.height() + IN * 17 / 50;
+        let x0 = body.x0;
+        if self.bars > 0 {
+            let ticks: Vec<(Nm, Nm)> = (0..=10)
+                .map(|k| {
+                    let len = match k {
+                        0 | 10 => IN / 6,
+                        5 => IN / 8,
+                        _ => IN / 15,
+                    };
+                    (k * IN / 10, len)
+                })
+                .collect();
+            bar(cv, cfg, Role::ScaleIn, (x0, first), &ticks, "1 IN");
+        }
+        if self.bars > 1 {
+            let at = if self.beside {
+                (x0 + SECOND_BAR, first)
+            } else {
+                (x0, first + FOOTER_LINE)
+            };
+            let ticks = [(0, IN / 6), (25 * MM / 2, IN / 10), (25 * MM, IN / 6)];
+            bar(cv, cfg, Role::ScaleMm, at, &ticks, "25 MM");
+        }
+        if !self.note.is_empty() {
+            let base = first + (self.lines - 1) * FOOTER_LINE - IN / 50;
+            cv.text(
+                Role::Header,
+                p(body.x1, base),
+                Anchor::End,
+                Font::Mono,
+                self.note_size,
+                0,
+                &self.note,
+            );
+        }
+    }
+}
+
+fn bar(
+    cv: &mut Canvas,
+    cfg: &Config,
+    role: Role,
+    (x, y): (Nm, Nm),
+    ticks: &[(Nm, Nm)],
+    name: &str,
+) {
+    let len = ticks.last().map_or(0, |t| t.0);
+    // Heavy settings for other lines would hide the ticks.
+    let weight = cfg.sheet.rule_weight.min(750);
+    cv.line(role, p(x, y), p(x + len, y), weight);
+    for (at, up) in ticks {
+        cv.line(role, p(x + at, y), p(x + at, y - up), weight);
+    }
+    cv.text(
+        Role::Label,
+        p(x + len + IN / 12, y - IN / 50),
+        Anchor::Start,
+        Font::Mono,
+        BAR_TEXT,
+        0,
+        name,
+    );
+}
+
+/// Marks at the corners of what is left, all inside the margins.
+fn crop(cv: &mut Canvas, cfg: &Config, r: Rect) -> Rect {
+    let t = Rect {
+        x0: r.x0 + CROP,
+        y0: r.y0 + CROP,
+        x1: r.x1 - CROP,
+        y1: r.y1 - CROP,
+    };
+    let w = cfg.sheet.rule_weight.min(500);
+    let gap = CROP / 4;
+    for y in [t.y0, t.y1] {
+        cv.line(Role::Crop, p(r.x0, y), p(t.x0 - gap, y), w);
+        cv.line(Role::Crop, p(r.x1, y), p(t.x1 + gap, y), w);
+    }
+    for x in [t.x0, t.x1] {
+        cv.line(Role::Crop, p(x, r.y0), p(x, t.y0 - gap), w);
+        cv.line(Role::Crop, p(x, r.y1), p(x, t.y1 + gap), w);
+    }
+    t
+}
+
+/// How one direction of a tiled target is shared out.
+struct Tiles {
+    count: i64,
+    step: Nm,
+    /// The first page's edge, in the target's own coordinates.
+    start: Nm,
+}
+
+impl Tiles {
+    fn new(size: Nm, page: Nm, overlap: Nm) -> Self {
+        let step = (page - overlap).max(page / 2) / 2 * 2;
+        let over = page - step;
+        let count = if size <= page {
+            1
+        } else {
+            ((size - over + step - 1) / step).min(MOST_TILES)
+        };
+        // The pages as a whole are centred on the target.
+        let start = (size - (count * step + over)) / 2;
+        Self { count, step, start }
+    }
+}
+
+/// A target shared out over several pages.
+struct Tiling {
+    foot: Footer,
+    /// The part of each page that shows the target.
+    window: Rect,
+    across: Tiles,
+    down: Tiles,
+    /// The whole target, in its own coordinates.
+    all: Rect,
+}
+
+impl Tiling {
+    fn new(cfg: &Config, body: Rect) -> Self {
+        // The note's length changes with the page number; make room for the longest.
+        let longest = "SHEET 888/888, ROW 88, COLUMN 88";
+        let foot = Footer::new(cfg, body, longest);
+        let window = Rect {
+            y1: body.y0 + (body.h() - foot.height()) / 2 * 2,
+            ..body
+        };
+        let t = &cfg.tile;
+        let across = Tiles::new(t.width, window.w(), t.overlap);
+        let down = Tiles::new(t.height, window.h(), t.overlap);
+        let whole = |size: Nm, l: &Tiles, page: Nm| size.min(l.count * l.step + page - l.step);
+        let (tw, th) = (
+            whole(t.width, &across, window.w()),
+            whole(t.height, &down, window.h()),
+        );
+        let all = Rect {
+            x0: (t.width - tw) / 2,
+            y0: (t.height - th) / 2,
+            x1: (t.width + tw) / 2,
+            y1: (t.height + th) / 2,
+        };
+        Self {
+            foot,
+            window,
+            across,
+            down,
+            all,
+        }
+    }
+}
+
+fn tiles(
+    cfg: &Config,
+    today: &str,
+    (ladder, only): (i64, Option<i64>),
+    body: Rect,
+    marks: &Canvas,
+) -> (Vec<Scene>, Count) {
+    let (w, h) = cfg.paper.dims();
+    let Tiling {
+        mut foot,
+        window,
+        across,
+        down,
+        all,
+    } = Tiling::new(cfg, body);
+    let mut big = Canvas::new(&cfg.ink);
+    let count = compose(&mut big, cfg, all, today, ladder);
+
+    let total = across.count * down.count;
+    let mut out = Vec::new();
+    for j in 0..down.count {
+        for i in 0..across.count {
+            if only.is_some_and(|n| n != j * across.count + i) {
+                continue;
+            }
+            let dx = window.x0 - (across.start + i * across.step);
+            let dy = window.y0 - (down.start + j * down.step);
+            // Only what this page shows, so files stay small.
+            let seen = Rect {
+                x0: window.x0 - dx,
+                y0: window.y0 - dy,
+                x1: window.x1 - dx,
+                y1: window.y1 - dy,
+            };
+            let on_page = |item: &&Item| {
+                let (b, r) = (item.bounds(), wt(item.weight));
+                Rect::around(b.centre(), b.w() / 2 + r + 1, b.h() / 2 + r + 1).touches(&seen)
+            };
+            let target = Group {
+                dx,
+                dy,
+                clip: Some(window),
+                items: big.items.iter().filter(on_page).cloned().collect(),
+            };
+            let mut seams = Canvas::new(&cfg.ink);
+            if cfg.tile.marks {
+                align(&mut seams, cfg, window, &across, &down, (i, j));
+            }
+            let mut around = marks.clone();
+            if !foot.note.is_empty() {
+                let sheet = format!(
+                    "SHEET {}/{total}, ROW {}, COLUMN {}",
+                    j * across.count + i + 1,
+                    j + 1,
+                    i + 1
+                );
+                let note = Footer::note(cfg, &sheet);
+                foot.note = card::fit(Font::Mono, foot.note_size, &note, foot.note_room);
+            }
+            foot.draw(&mut around, cfg, body);
+            let plain = |items, clip| Group {
+                dx: 0,
+                dy: 0,
+                clip,
+                items,
+            };
+            out.push(Scene {
+                w,
+                h,
+                groups: vec![
+                    target,
+                    plain(seams.items, Some(window)),
+                    plain(around.items, None),
+                ],
+            });
+        }
+    }
+    (out, count)
+}
+
+/// Crosses along the middle of each overlap. Both sheets print the same ones,
+/// so the sheets are lined up when the crosses meet.
+fn align(cv: &mut Canvas, cfg: &Config, r: Rect, across: &Tiles, down: &Tiles, (i, j): (i64, i64)) {
+    let weight = cfg.sheet.rule_weight.min(500);
+    let c = r.centre();
+    let arm = (IN / 8).min(r.w() / 8).min(r.h() / 8);
+    let mut cross = |x: Nm, y: Nm| {
+        cv.line(Role::Align, p(x - arm, y), p(x + arm, y), weight);
+        cv.line(Role::Align, p(x, y - arm), p(x, y + arm), weight);
+        cv.circle(Role::Align, p(x, y), arm / 2, weight);
+    };
+    let ends = [(j > 0, -1, 0), (j + 1 < down.count, 1, 0)];
+    let sides = [(i > 0, 0, -1), (i + 1 < across.count, 0, 1)];
+    for (on, v, u) in ends.into_iter().chain(sides) {
+        if !on {
+            continue;
+        }
+        for k in [-1, 1] {
+            // Half a step from the centre is the middle of the overlap.
+            if v != 0 {
+                cross(c.x + k * r.w() / 4, c.y + v * (down.step / 2));
+            } else {
+                cross(c.x + u * (across.step / 2), c.y + k * r.h() / 4);
+            }
+        }
+    }
+}

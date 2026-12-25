@@ -1,0 +1,124 @@
+@import "tailwindcss" source(".");
+@import "./tokens.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font: 400 13px/18px var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+  button {
+    cursor: default;
+  }
+  input {
+    user-select: text;
+  }
+  :focus {
+    outline: none;
+  }
+  :focus-visible {
+    outline: 1px solid var(--color-bone);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-bone);
+    color: var(--color-ink);
+  }
+  /* The browser's own arrow on a text box with suggestions. */
+  ::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 4px;
+    background: var(--color-edge) content-box;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* The scroll bar's space is always kept, and counts as part of the right gap,
+   so both sides of a panel measure 16px whether or not it scrolls. */
+@utility panel-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  & section {
+    padding-right: 8px;
+  }
+}
+/* Hairlines drawn inside the box: a border would push the contents half a
+   pixel off the grid. */
+@utility line-below {
+  box-shadow: inset 0 -1px var(--color-line);
+}
+@utility line-above {
+  box-shadow: inset 0 1px var(--color-line);
+}
+
+/* The site's button: top-right and bottom-left corners cut. */
+@utility cut {
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--cut)) 0,
+    100% var(--cut),
+    100% 100%,
+    var(--cut) 100%,
+    0 calc(100% - var(--cut))
+  );
+}
+/* The cut would hide an outline outside the button. */
+.cut:focus-visible {
+  outline-offset: -4px;
+}
+.cut.bg-bone:focus-visible {
+  outline-color: var(--color-ink);
+}
+/* The same shape as an outline; plain borders would stop at the cuts. */
+@utility cut-line {
+  background: var(--color-edge);
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    background: var(--color-bg);
+    clip-path: inherit;
+    transition: background 150ms;
+  }
+  & > * {
+    position: relative;
+  }
+  &:hover::before {
+    background: var(--color-raised);
+  }
+}
+
+.canvas {
+  background-color: var(--color-bg);
+  background-image: radial-gradient(var(--color-dot) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

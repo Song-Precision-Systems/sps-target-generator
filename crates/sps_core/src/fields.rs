@@ -1,0 +1,900 @@
+//! The settings as editable fields.
+//!
+//! One table names every setting the panels can change. A field's id is its
+//! JSON pointer inside [`Config`], so reading, typing and nudging all work the
+//! same way for every setting, and the frontend holds no unit maths.
+
+use crate::help;
+use crate::model::*;
+use crate::page;
+use crate::targets::{some, Count};
+use crate::units::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::sync::LazyLock;
+
+/// Stored names and what the panels call them.
+type Labels = [(String, String)];
+type Choices = fn() -> &'static Labels;
+
+#[derive(Clone, Copy)]
+enum Kind {
+    /// A length or an angle.
+    Measure,
+    /// The same, or left on automatic.
+    AutoMeasure,
+    Length,
+    Distance,
+    Count,
+    /// A count where 0 means automatic.
+    AutoCount,
+    /// Thousandths of a point; the number is one nudge.
+    Points(i64),
+    /// Thousandths of a grain or gram.
+    Charge,
+    /// Feet per second.
+    Speed,
+    Toggle,
+    Text,
+    Color,
+    Choice(Choices),
+}
+
+#[derive(Clone, Copy)]
+struct Spec {
+    id: &'static str,
+    label: &'static str,
+    kind: Kind,
+    /// Shown behind "More".
+    more: bool,
+}
+
+const fn f(id: &'static str, label: &'static str, kind: Kind) -> Spec {
+    Spec {
+        id,
+        label,
+        kind,
+        more: false,
+    }
+}
+const fn m(id: &'static str, label: &'static str, kind: Kind) -> Spec {
+    Spec {
+        id,
+        label,
+        kind,
+        more: true,
+    }
+}
+
+/// What the frontend shows for one setting.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Field {
+    pub id: String,
+    pub label: String,
+    /// `text`, `toggle`, `choice` or `color`.
+    pub kind: &'static str,
+    pub value: String,
+    /// What an empty box stands for, if it may be empty.
+    pub empty: &'static str,
+    /// Whether arrow keys and the wheel change it.
+    pub nudge: bool,
+    pub options: &'static Labels,
+    pub more: bool,
+    /// What it does, for the info icon.
+    pub help: &'static str,
+}
+
+fn labelled<T: Copy>(
+    all: &[T],
+    key: fn(T) -> &'static str,
+    label: fn(T) -> &'static str,
+) -> Vec<(String, String)> {
+    all.iter()
+        .map(|&v| (key(v).into(), label(v).into()))
+        .collect()
+}
+fn lengths() -> &'static Labels {
+    use LengthUnit::*;
+    static ALL: LazyLock<Vec<(String, String)>> =
+        LazyLock::new(|| labelled(&[In, Cm, Mm], LengthUnit::label, LengthUnit::label));
+    &ALL
+}
+fn distances() -> &'static Labels {
+    use DistanceUnit::*;
+    static ALL: LazyLock<Vec<(String, String)>> =
+        LazyLock::new(|| labelled(&[Yd, M, Ft], DistanceUnit::label, DistanceUnit::label));
+    &ALL
+}
+fn angles() -> &'static Labels {
+    use AngleUnit::*;
+    static ALL: LazyLock<[(String, String); 3]> = LazyLock::new(|| {
+        [Moa, Mil, Iphy].map(|u| (u.label().to_lowercase(), u.label().to_string()))
+    });
+    &*ALL
+}
+
+use Kind::*;
+
+const UNITS: &[Spec] = &[
+    f("/units/length", "Length", Choice(lengths)),
+    f("/units/distance", "Distance", Choice(distances)),
+    f("/units/angle", "Angle", Choice(angles)),
+];
+
+const GRID: &[Spec] = &[
+    f("/grid/square", "Square", Measure),
+    f("/grid/divisions", "Divisions", Count),
+    f("/grid/extent", "Area", Choice(GridExtent::options)),
+    f("/distance", "Distance", Distance),
+    f("/grid/style", "Style", Choice(GridStyle::options)),
+    f("/grid/major_every", "Major Every", Count),
+    m("/grid/minor_weight", "Minor Line", Points(50)),
+    m("/grid/square_weight", "Square Line", Points(50)),
+    m("/grid/major_weight", "Major Line", Points(50)),
+    m("/grid/border", "Border", Toggle),
+    m("/grid/border_weight", "Border Line", Points(50)),
+    m("/grid/minor_color", "Minor Color", Color),
+    m("/grid/major_color", "Major Color", Color),
+];
+
+const PAPER: &[Spec] = &[
+    f("/paper/size", "Paper", Choice(PaperSize::options)),
+    f(
+        "/paper/orientation",
+        "Orientation",
+        Choice(Orientation::options),
+    ),
+    f("/paper/margin", "Margins", Length),
+    f("/paper/width", "Width", Length),
+    f("/paper/height", "Height", Length),
+];
+
+/// Shared by every style.
+const LAYOUT: &[Spec] = &[
+    m("/layout/rows", "Rows", AutoCount),
+    m("/layout/cols", "Columns", AutoCount),
+    m("/layout/spacing_x", "Spacing Across", AutoMeasure),
+    m("/layout/spacing_y", "Spacing Down", AutoMeasure),
+    m("/layout/snap", "Snap to Grid", Toggle),
+    m("/layout/auto_centre", "Auto Center", Toggle),
+    m("/layout/offset_x", "Offset Across", Length),
+    m("/layout/offset_y", "Offset Down", Length),
+    m("/layout/line_weight", "Line Weight", Points(50)),
+    m("/layout/text_size", "Text Size", Points(500)),
+    m("/aim/weight", "Aim Line", Points(50)),
+    m("/aim/filled", "Filled Aim", Toggle),
+    m("/aim/dot", "Center Dot", Measure),
+    m("/ink", "Ink", Color),
+];
+
+const AIM_SHAPE: Spec = f("/aim/shape", "Aim Point", Choice(AimShape::options));
+const AIM_SIZE: Spec = f("/aim/size", "Aim Size", Measure);
+/// The amount and spacing of aim points.
+const SPREAD: [&str; 4] = [
+    "/layout/rows",
+    "/layout/cols",
+    "/layout/spacing_x",
+    "/layout/spacing_y",
+];
+/// What the zeroing dot goes by, shown when it is on.
+const ZEROING: [&str; 5] = [
+    "/distance",
+    "/options/sight/scope_height",
+    "/options/sight/zero_distance",
+    "/options/sight/speed",
+    "/options/sight/zero_dot",
+];
+const NUMBERING: Spec = f("/layout/numbering", "Numbering", Toggle);
+
+fn style_specs(style: Style) -> &'static [Spec] {
+    match style {
+        Style::SightIn => {
+            const {
+                &[
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                    f("/options/sight/fill", "Fill Sheet", Toggle),
+                    f("/options/sight/cross", "Center Cross", Toggle),
+                    f("/options/sight/cross_weight", "Cross Line", Points(50)),
+                    f("/options/sight/zero", "Zeroing Dot", Toggle),
+                    // The grid's own, repeated here because it moves the dot.
+                    f("/distance", "Distance", Distance),
+                    f("/options/sight/scope_height", "Scope Height", Length),
+                    f("/options/sight/zero_distance", "Zero Distance", Distance),
+                    f("/options/sight/speed", "Bullet Speed", Speed),
+                    f("/options/sight/zero_dot", "Dot Size", Measure),
+                    NUMBERING,
+                ]
+            }
+        }
+        Style::DotDrill => {
+            const {
+                &[
+                    AIM_SHAPE,
+                    f("/options/dots/largest", "Largest Dot", Measure),
+                    f("/options/dots/smallest", "Smallest Dot", Measure),
+                    f("/options/dots/step", "Size Step", AutoMeasure),
+                    f("/options/dots/order", "Order", Choice(DotOrder::options)),
+                    f(
+                        "/options/dots/number_side",
+                        "Number Position",
+                        Choice(LabelSide::options),
+                    ),
+                    NUMBERING,
+                ]
+            }
+        }
+        Style::LoadDev => {
+            const {
+                &[
+                    f("/options/load/kind", "Ladder", Choice(LadderKind::options)),
+                    f("/options/load/charge_start", "Start Charge", Charge),
+                    f("/options/load/charge_step", "Charge Step", Charge),
+                    f(
+                        "/options/load/unit",
+                        "Charge Unit",
+                        Choice(ChargeUnit::options),
+                    ),
+                    f("/options/load/seat_start", "Start Depth", Length),
+                    f("/options/load/seat_step", "Depth Step", Length),
+                    f("/options/load/bull", "Bull Size", Measure),
+                    f("/options/load/rings", "Rings", Count),
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                    f("/options/load/shots", "Shots", Count),
+                    f("/options/load/round_robin", "Round Robin", Toggle),
+                    f("/options/load/fields", "Fields per Load", Toggle),
+                    f(
+                        "/options/load/label_side",
+                        "Label Position",
+                        Choice(LabelSide::options),
+                    ),
+                    NUMBERING,
+                ]
+            }
+        }
+        Style::TallTarget => {
+            const {
+                &[
+                    f("/options/tall/tick", "Tick Spacing", Measure),
+                    f("/options/tall/range", "Range", AutoCount),
+                    f("/options/tall/line_height", "Line Height", AutoMeasure),
+                    f("/options/tall/label_every", "Label Every", Count),
+                    f("/options/tall/tick_width", "Tick Width", Measure),
+                    f("/options/tall/major_width", "Major Width", Measure),
+                    f("/options/tall/line_weight", "Track Line", Points(50)),
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                ]
+            }
+        }
+        Style::BoxTest => {
+            const {
+                &[
+                    f("/options/box/size", "Box Size", Measure),
+                    f(
+                        "/options/box/start",
+                        "Start Corner",
+                        Choice(Corner::options),
+                    ),
+                    f("/options/box/turn", "Direction", Choice(Turn::options)),
+                    f("/options/box/ring", "Corner Ring", Measure),
+                    f("/options/box/zero_mark", "Return to Zero", Toggle),
+                    f("/options/box/labels", "Labels", Toggle),
+                    f("/options/box/clicks", "Show Clicks", Toggle),
+                    f("/options/box/click", "Click Value", Measure),
+                    f("/options/box/text_1", "Corner 1 Text", Text),
+                    f("/options/box/text_2", "Corner 2 Text", Text),
+                    f("/options/box/text_3", "Corner 3 Text", Text),
+                    f("/options/box/text_4", "Corner 4 Text", Text),
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                ]
+            }
+        }
+        Style::MultiBull => {
+            const {
+                &[
+                    f("/options/bull/count", "Bulls", AutoCount),
+                    f("/options/bull/pattern", "Layout", Choice(Pattern::options)),
+                    f("/options/bull/spacing", "Spacing", AutoMeasure),
+                    f("/options/bull/outer", "Outer Ring", Measure),
+                    f("/options/bull/inner", "Inner Ring", Measure),
+                    f("/options/bull/rings", "Rings", Count),
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                    NUMBERING,
+                ]
+            }
+        }
+        Style::AimGrid => const { &[AIM_SHAPE, AIM_SIZE, NUMBERING] },
+        Style::Ladder => {
+            const {
+                &[
+                    f("/options/ladder/tick", "Tick Spacing", Measure),
+                    f("/options/ladder/range", "Range", AutoCount),
+                    f("/options/ladder/label_every", "Label Every", Count),
+                    f("/options/ladder/halves", "Half Ticks", Toggle),
+                    f("/options/ladder/horizontal", "Horizontal", Toggle),
+                    f("/options/ladder/vertical", "Vertical", Toggle),
+                    f("/options/ladder/tick_width", "Tick Width", Measure),
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                ]
+            }
+        }
+        Style::Steel => {
+            const {
+                &[
+                    f("/options/steel/shape", "Shape", Choice(PlateShape::options)),
+                    f("/options/steel/plate", "Real Size", Measure),
+                    f("/options/steel/sim_start", "First Distance", Distance),
+                    f("/options/steel/sim_step", "Distance Step", Distance),
+                    f("/options/steel/sims", "Distances", Count),
+                    f("/options/steel/per_row", "Per Row", AutoCount),
+                    f("/options/steel/filled", "Filled", Toggle),
+                    f("/options/steel/labels", "Labels", Toggle),
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                ]
+            }
+        }
+        Style::PlateRack => {
+            const {
+                &[
+                    f("/options/rack/shape", "Shape", Choice(PlateShape::options)),
+                    f("/options/rack/plate", "Real Size", Measure),
+                    f("/options/rack/sim_start", "First Distance", Distance),
+                    f("/options/rack/sim_step", "Distance Step", Distance),
+                    f("/options/rack/sims", "Distances", Count),
+                    f("/options/rack/per_row", "Per Row", AutoCount),
+                    f("/options/rack/beam", "Beam", Toggle),
+                    f("/options/rack/filled", "Filled", Toggle),
+                    f("/options/rack/labels", "Labels", Toggle),
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                ]
+            }
+        }
+        Style::Blank => &[],
+    }
+}
+
+const SHEET: &[Spec] = &[
+    f("/sheet/title", "Title", Text),
+    f("/sheet/show_distance", "Show Distance", Toggle),
+    f("/sheet/scale_note", "Scale Note", Toggle),
+    f("/sheet/scale_bars", "Scale Bars", Toggle),
+    f("/sheet/footer_note", "Footer", Text),
+    f("/sheet/rule_weight", "Header Line", Points(50)),
+    f("/tile/on", "Tiled", Toggle),
+    f("/tile/width", "Tiled Width", Length),
+    f("/tile/height", "Tiled Height", Length),
+    f("/tile/overlap", "Overlap", Length),
+    f("/tile/marks", "Alignment Marks", Toggle),
+];
+
+const CARD: &[Spec] = &[
+    f("/card/on", "Data Card", Toggle),
+    f("/card/fill_date", "Fill Date", Toggle),
+    f("/card/fill_distance", "Fill Distance", Toggle),
+    f("/card/row_height", "Row Height", Length),
+    f("/card/notes_height", "Notes Height", Length),
+    f("/card/weight", "Card Line", Points(50)),
+];
+
+const EXPORT: &[Spec] = &[
+    f("/export/format", "Format", Choice(Format::options)),
+    f("/export/dpi", "DPI", Count),
+    f("/export/copies", "Copies", Count),
+    f("/export/name", "File Name", Text),
+    f("/export/open_after", "Open After Saving", Toggle),
+    f("/sheet/crop_marks", "Crop Marks", Toggle),
+    f("/export/ladder_pages", "Ladder Sheets", Count),
+];
+
+const STYLE: Spec = f("/style", "Target", Choice(Style::options));
+
+fn json_of(cfg: &Config) -> Value {
+    serde_json::to_value(cfg).unwrap_or_default()
+}
+
+fn show(kind: Kind, v: &Value, cfg: &Config) -> String {
+    let n = v.as_i64().unwrap_or(0);
+    let size = |v: &Value| {
+        Size::deserialize(v)
+            .map(|s| s.format(cfg.units.length))
+            .unwrap_or_default()
+    };
+    match kind {
+        AutoMeasure if v.is_null() => "Auto".into(),
+        AutoCount if n == 0 => "Auto".into(),
+        Measure | AutoMeasure => size(v),
+        Length => fmt_length(n, cfg.units.length),
+        Distance => fmt_distance(n, cfg.units.distance),
+        Count | AutoCount => n.to_string(),
+        Points(_) => format!("{} pt", trim(n as f64 / 1000.0, 3)),
+        Charge => format!(
+            "{} {}",
+            trim(n as f64 / 1000.0, 3),
+            cfg.options.load.unit.label()
+        ),
+        Speed => format!("{n} fps"),
+        Toggle => v.as_bool().unwrap_or(false).to_string(),
+        Text | Color | Choice(_) => v.as_str().unwrap_or_default().into(),
+    }
+}
+
+fn fields(cfg: &Config, all: &Value, specs: &[Spec]) -> Vec<Field> {
+    specs
+        .iter()
+        .map(|s| Field {
+            id: s.id.into(),
+            label: s.label.into(),
+            kind: match s.kind {
+                Toggle => "toggle",
+                Choice(_) => "choice",
+                Color => "color",
+                _ => "text",
+            },
+            value: show(s.kind, all.pointer(s.id).unwrap_or(&Value::Null), cfg),
+            empty: match s.kind {
+                AutoMeasure | AutoCount => "Auto",
+                Text if s.id == "/sheet/title" || s.id.starts_with("/options/box/") => "Auto",
+                Text => "Blank",
+                _ => "",
+            },
+            nudge: !matches!(s.kind, Text | Color | Toggle | Choice(_)),
+            options: match s.kind {
+                Choice(o) => o(),
+                _ => &[],
+            },
+            more: s.more,
+            help: help::field(s.id),
+        })
+        .collect()
+}
+
+/// Every panel's settings.
+pub struct Panels {
+    pub units: Vec<Field>,
+    pub grid: Vec<Field>,
+    pub paper: Vec<Field>,
+    pub options: Vec<Field>,
+    pub sheet: Vec<Field>,
+    pub card: Vec<Field>,
+    pub export: Vec<Field>,
+}
+
+/// All of them at once, reading the settings a single time.
+pub fn panels(cfg: &Config) -> Panels {
+    let all = &json_of(cfg);
+    Panels {
+        units: fields(cfg, all, UNITS),
+        grid: fields(cfg, all, GRID),
+        paper: paper_from(cfg, all),
+        options: options_from(cfg, all),
+        sheet: sheet_from(cfg, all),
+        card: fields(cfg, all, CARD),
+        export: export_from(cfg, all),
+    }
+}
+
+pub fn units(cfg: &Config) -> Vec<Field> {
+    fields(cfg, &json_of(cfg), UNITS)
+}
+pub fn grid(cfg: &Config) -> Vec<Field> {
+    fields(cfg, &json_of(cfg), GRID)
+}
+pub fn sheet(cfg: &Config) -> Vec<Field> {
+    sheet_from(cfg, &json_of(cfg))
+}
+fn sheet_from(cfg: &Config, all: &Value) -> Vec<Field> {
+    let tiled = |id: &str| id.starts_with("/tile/") && id != "/tile/on";
+    fields(cfg, all, SHEET)
+        .into_iter()
+        .filter(|f| cfg.tile.on || !tiled(&f.id))
+        .collect()
+}
+pub fn card(cfg: &Config) -> Vec<Field> {
+    fields(cfg, &json_of(cfg), CARD)
+}
+pub fn export(cfg: &Config) -> Vec<Field> {
+    export_from(cfg, &json_of(cfg))
+}
+fn export_from(cfg: &Config, all: &Value) -> Vec<Field> {
+    fields(cfg, all, EXPORT)
+        .into_iter()
+        .filter(|f| f.id != "/export/ladder_pages" || cfg.style == Style::LoadDev)
+        .filter(|f| f.id != "/export/dpi" || cfg.export.format == Format::Png)
+        .filter(|f| f.id != "/export/copies" || cfg.export.format == Format::Pdf)
+        .collect()
+}
+pub fn paper(cfg: &Config) -> Vec<Field> {
+    paper_from(cfg, &json_of(cfg))
+}
+fn paper_from(cfg: &Config, all: &Value) -> Vec<Field> {
+    let custom = cfg.paper.size == PaperSize::Custom;
+    fields(cfg, all, if custom { PAPER } else { &PAPER[..3] })
+}
+/// The current style's own settings, then the ones every style shares.
+pub fn options(cfg: &Config) -> Vec<Field> {
+    options_from(cfg, &json_of(cfg))
+}
+fn options_from(cfg: &Config, all: &Value) -> Vec<Field> {
+    let seating = cfg.options.load.kind == LadderKind::Seating;
+    let mut out = fields(cfg, all, style_specs(cfg.style));
+    out.retain(|f| {
+        if f.id.starts_with("/options/load/seat_") {
+            seating
+        } else if f.id.starts_with("/options/load/charge_") || f.id == "/options/load/unit" {
+            !seating
+        } else if ZEROING.contains(&&*f.id) {
+            cfg.options.sight.zero
+        } else {
+            true
+        }
+    });
+    out.extend(fields(cfg, all, LAYOUT));
+    // How many aim points and how far apart is most of what there is to choose
+    // here, so it is not behind "More".
+    if matches!(cfg.style, Style::SightIn | Style::AimGrid) {
+        let (mut first, rest): (Vec<_>, Vec<_>) =
+            out.into_iter().partition(|f| SPREAD.contains(&&*f.id));
+        first.iter_mut().for_each(|f| f.more = false);
+        out = rest;
+        let after = out.iter().position(|f| f.id == AIM_SIZE.id);
+        let at = after.map_or(0, |i| i + 1);
+        out.splice(at..at, first);
+    }
+    out.retain(|f| has_effect(cfg, &f.id));
+    out
+}
+
+/// Whether a shared setting changes anything on this sheet.
+fn has_effect(cfg: &Config, id: &str) -> bool {
+    use Style::*;
+    let style = cfg.style;
+    let shape = cfg.aim.shape;
+    let outlined = !matches!(shape, AimShape::Dot | AimShape::None);
+    match id {
+        "/layout/line_weight" => !matches!(style, SightIn | AimGrid | DotDrill | Blank),
+        "/layout/text_size" | "/aim/dot" => style != Blank,
+        "/aim/weight" => style != Blank && outlined,
+        "/aim/filled" => style != Blank && outlined && shape != AimShape::Cross,
+        "/layout/offset_x" | "/layout/offset_y" if cfg.layout.auto_centre => false,
+        // A blank grid has nothing to place unless it is drawn per target.
+        _ if id.starts_with("/layout/") && style == Blank => cfg.grid.extent == GridExtent::Target,
+        _ => true,
+    }
+}
+
+fn find(id: &str) -> Option<Spec> {
+    let mut all = [UNITS, GRID, PAPER, LAYOUT, SHEET, CARD, EXPORT]
+        .into_iter()
+        .chain(Style::ALL.iter().map(|s| style_specs(*s)))
+        .flatten()
+        .copied()
+        .chain([STYLE]);
+    if let Some(s) = all.find(|s| s.id == id) {
+        return Some(s);
+    }
+    // One data card entry: /card/fields/<n>/on or /value.
+    let (n, part) = id.strip_prefix("/card/fields/")?.split_once('/')?;
+    n.parse::<usize>().ok()?;
+    match part {
+        "on" => Some(f("", "", Toggle)),
+        "value" => Some(f("", "", Text)),
+        _ => None,
+    }
+}
+
+fn whole(input: &str) -> Result<i64, String> {
+    match parse_quantity(input)? {
+        (r, None) if r.num % r.den == 0 => r
+            .times(1)
+            .ok_or_else(|| "That number is too large".to_string()),
+        _ => Err("Use a whole number".into()),
+    }
+}
+
+fn parse(kind: Kind, input: &str, now: &Value, cfg: &Config) -> Result<Value, String> {
+    let s = input.trim();
+    let auto = s.is_empty() || s.eq_ignore_ascii_case("auto");
+    let size = || {
+        let now = Size::deserialize(now).unwrap_or(Size::nm(IN));
+        parse_size(s, now, cfg.units.length).map(|v| json!(v))
+    };
+    Ok(match kind {
+        AutoMeasure if auto => Value::Null,
+        AutoCount if auto => json!(0),
+        Measure | AutoMeasure => size()?,
+        Length => json!(parse_length(s, cfg.units.length.nm())?),
+        Distance => json!(parse_length(s, cfg.units.distance.nm())?),
+        Count | AutoCount => json!(whole(s)?),
+        Points(_) => match parse_quantity(s)? {
+            (r, None | Some(UnitToken::Points)) => {
+                json!(r.times(1000).unwrap_or(i64::MAX).clamp(0, 1_000_000))
+            }
+            _ => return Err("Use points, such as 0.5 pt".into()),
+        },
+        Charge => match parse_quantity(s)? {
+            (r, None) => json!(r.times(1000).ok_or("That number is too large")?),
+            // The other unit is weighed, not relabelled: 2.7 g is 41.667 gr.
+            (r, Some(UnitToken::Weight(typed))) => {
+                let same = Ratio {
+                    num: r.num * i128::from(typed),
+                    den: r.den * i128::from(cfg.options.load.unit.weight()),
+                };
+                json!(same.times(1000).ok_or("That number is too large")?)
+            }
+            _ => return Err("Use a weight, such as 41.5 gr".into()),
+        },
+        Speed => {
+            let unit = match parse_quantity(s)? {
+                (r, None) => r.times(FT),
+                (r, Some(UnitToken::Speed(unit))) => r.times(unit),
+                _ => return Err("Use a speed, such as 2700 fps".into()),
+            };
+            let nm = unit.ok_or("That number is too large")?;
+            json!((nm as f64 / FT as f64).round() as i64)
+        }
+        Toggle => match s {
+            "true" => json!(true),
+            "false" => json!(false),
+            _ => return Err("Choose on or off".into()),
+        },
+        Text => json!(input
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect::<String>()),
+        Color => {
+            let c = format!("#{}", s.trim_start_matches('#').to_lowercase());
+            if !is_color(&c) {
+                return Err("Use a color such as #000000".into());
+            }
+            json!(c)
+        }
+        Choice(o) => {
+            if !o().iter().any(|(k, _)| k == s) {
+                return Err(format!("Unknown choice: {s}"));
+            }
+            json!(s)
+        }
+    })
+}
+
+/// `all` is `cfg` as JSON.
+fn put(cfg: &mut Config, id: &str, v: Value, mut all: Value) -> Result<(), String> {
+    match id {
+        "/style" => {
+            cfg.switch_style(serde_json::from_value(v).map_err(|e| e.to_string())?);
+        }
+        "/units/angle" => {
+            cfg.set_angle_unit(serde_json::from_value(v).map_err(|e| e.to_string())?);
+        }
+        "/options/load/unit" => {
+            cfg.set_charge_unit(serde_json::from_value(v).map_err(|e| e.to_string())?);
+        }
+        _ => {
+            *all.pointer_mut(id).ok_or("Unknown setting")? = v;
+            let next = Config::from_json(all).map_err(|e| e.to_string())?;
+            let angle_was = std::mem::take(&mut cfg.angle_was);
+            *cfg = Config { angle_was, ..next };
+        }
+    }
+    cfg.clean();
+    Ok(())
+}
+
+/// Change one setting to what was typed. On error nothing changes.
+pub fn set(cfg: &mut Config, id: &str, input: &str) -> Result<(), String> {
+    let spec = find(id).ok_or("Unknown setting")?;
+    let all = json_of(cfg);
+    let now = all.pointer(id).ok_or("Unknown setting")?;
+    let v = parse(spec.kind, input, now, cfg)?;
+    put(cfg, id, v, all)
+}
+
+/// Move `v` by `steps`, landing on a multiple of `step`.
+fn stepped(v: i64, step: i64, steps: i64) -> i64 {
+    let base = if v % step == 0 {
+        v
+    } else if steps > 0 {
+        v.div_euclid(step) * step
+    } else {
+        (v.div_euclid(step) + 1) * step
+    };
+    base.saturating_add(step.saturating_mul(steps))
+}
+
+fn length_step(nm: Nm, unit: LengthUnit) -> Nm {
+    match unit {
+        LengthUnit::In if nm.abs() < IN / 2 => IN / 100,
+        LengthUnit::In => IN / 20,
+        _ if nm.abs() < CM => MM / 2,
+        _ => MM,
+    }
+}
+
+/// The number of targets an automatic setting comes to on this sheet.
+fn automatic(cfg: &Config, id: &str) -> i64 {
+    let count = count(cfg, cfg.style);
+    match id {
+        "/layout/rows" => count.rows,
+        "/layout/cols" | "/options/rack/per_row" => count.cols,
+        "/options/bull/count" => count.drawn,
+        _ => 0,
+    }
+}
+
+/// Arrow keys and the wheel: `steps` is usually 1 or 10, either way.
+pub fn nudge(cfg: &mut Config, id: &str, steps: i64) -> Result<(), String> {
+    let spec = find(id).ok_or("Unknown setting")?;
+    let steps = steps.clamp(-100, 100);
+    let all = json_of(cfg);
+    let now = all.pointer(id).ok_or("Unknown setting")?;
+    let n = now.as_i64().unwrap_or(0);
+    let v = match spec.kind {
+        // From the spacing on the sheet.
+        AutoMeasure if now.is_null() => {
+            let (across, down) = count(cfg, cfg.style).apart;
+            let shown = match id {
+                "/layout/spacing_x" => across,
+                "/layout/spacing_y" => down,
+                _ => 0,
+            };
+            if shown == 0 {
+                return Ok(());
+            }
+            let step = length_step(shown, cfg.units.length);
+            json!(Size::nm(stepped(shown, step, steps).max(0)))
+        }
+        Measure | AutoMeasure => {
+            let s = Size::deserialize(now).map_err(|e| e.to_string())?;
+            let step = match s {
+                Size::Length { nm } => length_step(nm, cfg.units.length),
+                Size::Angle { micro, unit } => match unit {
+                    AngleUnit::Mil if micro < 1_000_000 => 10_000,
+                    AngleUnit::Mil => 100_000,
+                    _ if micro < 1_000_000 => 50_000,
+                    _ => 250_000,
+                },
+            };
+            json!(s.with_raw(stepped(s.raw(), step, steps).max(0)))
+        }
+        Length => json!(stepped(n, length_step(n, cfg.units.length), steps)),
+        Distance => json!(stepped(n, 10 * cfg.units.distance.nm(), steps)),
+        AutoCount => match automatic(cfg, id) {
+            0 => json!(n + steps),
+            // From the number on the sheet, and never past 1 to automatic.
+            shown => json!((if n > 0 { n } else { shown } + steps).max(1)),
+        },
+        Count => json!(n + steps),
+        Points(step) => json!(stepped(n, step, steps).max(0)),
+        Charge => json!(stepped(n, 100, steps)),
+        Speed => json!(stepped(n, 50, steps)),
+        Toggle | Choice(_) | Text | Color => return Ok(()),
+    };
+    put(cfg, id, v, all)
+}
+
+/// Move a data card field to where another one is.
+pub fn reorder(cfg: &mut Config, from: FieldId, to: FieldId) {
+    let at = |c: &Config, id| c.card.fields.iter().position(|f| f.id == id);
+    if let (Some(a), Some(b)) = (at(cfg, from), at(cfg, to)) {
+        let f = cfg.card.fields.remove(a);
+        cfg.card.fields.insert(b, f);
+    }
+}
+
+/// What is on a sheet of `style` with its current settings.
+pub fn count(cfg: &Config, style: Style) -> Count {
+    let mut cfg = cfg.clone();
+    cfg.switch_style(style);
+    cfg.clean();
+    page::count(&cfg)
+}
+
+/// Whether [`summary`] says how many targets a style has.
+pub fn summary_counts(style: Style) -> bool {
+    use Style::*;
+    !matches!(style, TallTarget | BoxTest | Ladder | Blank)
+}
+
+/// One line about a style with its current settings: "9 dots, 1 to 0.5 in".
+pub fn summary(cfg: &Config, style: Style, count: &Count) -> String {
+    let start = StyleState::for_style(style);
+    let aim = match cfg.stash.get(&style) {
+        _ if style == cfg.style => &cfg.aim,
+        Some(s) => &s.aim,
+        None => &start.aim,
+    };
+    let n = count.drawn;
+    let o = &cfg.options;
+    let u = cfg.units.length;
+    let plates = || {
+        format!(
+            "{}, {}",
+            some(n, "plate"),
+            some(count.distances, "distance")
+        )
+    };
+    match style {
+        Style::SightIn => some(n, "aim point"),
+        Style::DotDrill => format!(
+            "{}, {} to {}",
+            some(n, "dot"),
+            o.dots.largest.step_label(1, u),
+            o.dots.smallest.format(u)
+        ),
+        Style::LoadDev => format!(
+            "{}, {} ladder",
+            some(n, "bull"),
+            match o.load.kind {
+                LadderKind::Charge => "charge",
+                LadderKind::Seating => "depth",
+            }
+        ),
+        Style::TallTarget => format!("Turret tracking, {}", o.tall.tick.format(u)),
+        Style::BoxTest => format!("4 corners, {}", o.box_test.size.format(u)),
+        Style::MultiBull => some(n, "bull"),
+        Style::AimGrid => format!("{}, {}", some(n, "aim point"), aim.size.format(u)),
+        Style::Ladder => format!("Angular rulers, {}", o.ladder.tick.format(u)),
+        Style::Steel | Style::PlateRack => plates(),
+        Style::Blank => "No aim points".into(),
+    }
+}
+
+/// What one grid square equals: "1 in = 0.955 MOA", or the length of an
+/// angular square: "1 MOA = 1.0472 in".
+pub fn square_note(cfg: &Config) -> (String, String) {
+    let s = cfg.grid.square;
+    let nm = s.at(cfg.distance);
+    let other = if s.is_angle() {
+        fmt_length(nm, cfg.units.length)
+    } else {
+        fmt_measured(nm, cfg.distance, cfg.units.angle)
+    };
+    (s.format(cfg.units.length), other)
+}
+
+/// Fill in a file name pattern, leaving out anything a file name can't hold.
+pub fn file_name(pattern: &str, style: &str, distance: &str, date: &str) -> String {
+    let tight = |s: &str| s.split_whitespace().collect::<Vec<_>>().join("-");
+    let s = pattern
+        .replace("{Style}", &tight(style))
+        .replace("{Distance}", &tight(distance))
+        .replace("{YYYY-MM-DD}", date);
+    let s: String = s
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    // Windows allows 255 characters for the name, ending and page number.
+    let s: String = s.trim().chars().take(150).collect();
+    let s = s.trim_end_matches(['.', ' ']);
+    // Windows keeps these names for devices, whatever follows the dot.
+    let stem = s
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_uppercase();
+    let device = matches!(&stem[..], "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|d| {
+            let n = stem.strip_prefix(d);
+            n.is_some_and(|n| n.len() == 1 && ("1"..="9").contains(&n))
+        });
+    match s {
+        "" => "SPS_Target".into(),
+        _ if device => format!("_{s}"),
+        _ => s.into(),
+    }
+}

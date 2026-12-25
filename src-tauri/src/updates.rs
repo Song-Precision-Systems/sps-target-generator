@@ -1,0 +1,190 @@
+//! Updates from GitHub Releases. Nothing installs without a click, and every
+//! download is checked against the public key built into the app.
+
+use crate::session::Session;
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, Runtime, State};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+/// Empty until a signing key exists; the app then says updates are not set up.
+const PUBLIC_KEY: &str = include_str!("../updater.pub");
+const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
+
+#[derive(Default)]
+pub struct Pending(Mutex<Option<Update>>);
+
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum Status {
+    /// No signing key in this build.
+    Unset,
+    Latest,
+    Ready {
+        version: String,
+        notes: String,
+    },
+}
+
+fn feed(channel: &str) -> String {
+    match channel {
+        // A release tagged "beta" always holds the newest beta's manifest.
+        "beta" => format!("{RELEASES}/download/beta/latest.json"),
+        _ => format!("{RELEASES}/latest/download/latest.json"),
+    }
+}
+
+/// The newer version the feed offers, if there is one.
+async fn look<R: Runtime>(
+    app: &AppHandle<R>,
+    key: &str,
+    feed: &str,
+) -> Result<Option<Update>, String> {
+    let url = feed.parse().map_err(|_| "Bad update address")?;
+    let quiet = |_| "Could not check for updates".to_string();
+    app.updater_builder()
+        .pubkey(key)
+        .endpoints(vec![url])
+        .map_err(quiet)?
+        .build()
+        .map_err(quiet)?
+        .check()
+        .await
+        .map_err(quiet)
+}
+
+#[tauri::command]
+pub async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result<Status, String> {
+    let key = PUBLIC_KEY.trim();
+    if key.is_empty() {
+        return Ok(Status::Unset);
+    }
+    let channel = app
+        .state::<Mutex<Session>>()
+        .lock()
+        .map(|s| s.app.channel.clone())
+        .unwrap_or_default();
+    let found = look(&app, key, &feed(&channel)).await?;
+    let status = match &found {
+        Some(u) => Status::Ready {
+            version: u.version.clone(),
+            notes: u.body.clone().unwrap_or_default(),
+        },
+        None => Status::Latest,
+    };
+    *pending.0.lock().map_err(|e| e.to_string())? = found;
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle, pending: State<'_, Pending>) -> Result<(), String> {
+    let update = pending.0.lock().map_err(|e| e.to_string())?.clone();
+    let update = update.ok_or("There is no update to install")?;
+    let bytes = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|e| format!("Could not download the update: {e}"))?;
+    // Installing closes the app at once.
+    if app.state::<crate::commands::Jobs>().busy() {
+        return Err("Still exporting or printing. Update when that is done.".into());
+    }
+    crate::save(&app);
+    update
+        .install(bytes)
+        .map_err(|e| format!("Could not install the update: {e}"))?;
+    app.restart();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::look;
+    use std::io::{Read, Write};
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+
+    /// Made with a key that signs nothing else, for "a newer version" as 99.0.0.
+    const KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4MzE2NjZFODkwM0M5RTIKUldUaXlRT0pibVl4dUVhTmlqdmJDVjhFSDR0cjFIR0Q5UytScS85dTJjYzArMVJOakpXcVNpZysK";
+    const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUaXlRT0pibVl4dUtTQ2FmbE83MVBjUlBjaEVyRjZ2S3hvVGR1UWlUb01rZkk4VHVPbXFOUEJCektvVDh5RUNrNU5qSE9mU01MZnpLQjBKRGQxODY3aTAyMWxlaDBSWndzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI4ODgyCWZpbGU6dXBkYXRlLmJpbgl2ZXJzaW9uOjk5LjAuMApOOGlQNWoyNldHdmNoMUhKcFpUa0NBVXZXVnNYR04zMEZ0YVBNcnRic1VUSUZRYnFGS3hFQkpTUUE5OGhLaEZxaXU5Y25iZGY2bktteTUxT2VDUDVDZz09Cg==";
+
+    /// A small local server that offers `version`. Gives back its address.
+    fn serve(version: &str, body: &'static [u8]) -> String {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", server.local_addr().unwrap());
+        let os = if cfg!(target_os = "macos") {
+            "darwin"
+        } else {
+            std::env::consts::OS
+        };
+        let target = format!("{os}-{}", std::env::consts::ARCH);
+        let file = serde_json::json!({ "signature": SIGNATURE, "url": format!("{at}/setup.exe") });
+        let manifest = serde_json::json!({
+            "version": version, "notes": "Notes", "platforms": { target: file },
+        });
+        std::thread::spawn(move || {
+            for stream in server.incoming() {
+                let mut stream = stream.unwrap();
+                let mut asked = Vec::new();
+                while !asked.ends_with(b"\r\n\r\n") {
+                    let mut next = [0];
+                    stream.read_exact(&mut next).unwrap();
+                    asked.push(next[0]);
+                }
+                let answer = match asked.starts_with(b"GET /latest.json") {
+                    true => manifest.to_string().into_bytes(),
+                    false => body.to_vec(),
+                };
+                let size = answer.len();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {size}\r\n\r\n"
+                );
+                stream.write_all(head.as_bytes()).unwrap();
+                stream.write_all(&answer).unwrap();
+            }
+        });
+        at
+    }
+
+    /// Check for a version and download it. None = nothing newer.
+    fn update(version: &str, body: &'static [u8]) -> Result<Option<Vec<u8>>, String> {
+        let at = serve(version, body);
+        // The app's own updater settings, so this tests those too.
+        let conf = include_str!("../tauri.conf.json");
+        let conf: serde_json::Value = serde_json::from_str(conf).unwrap();
+        let mut context = mock_context(noop_assets());
+        let plugins = &mut context.config_mut().plugins.0;
+        plugins.insert("updater".into(), conf["plugins"]["updater"].clone());
+        let app = mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .unwrap();
+        tauri::async_runtime::block_on(async {
+            let found = look(app.handle(), KEY, &format!("{at}/latest.json")).await?;
+            let Some(update) = found else { return Ok(None) };
+            let bytes = update.download(|_, _| {}, || {}).await;
+            bytes.map(Some).map_err(|e| e.to_string())
+        })
+    }
+
+    #[test]
+    fn only_a_newer_signed_version_downloads() {
+        let good = b"a newer version";
+        assert_eq!(update("99.0.0", good), Ok(Some(good.to_vec())));
+        // Not newer.
+        assert_eq!(update("0.0.0", good), Ok(None));
+        // A changed file, and an old build offered as a newer one.
+        assert!(update("99.0.0", b"a forged version").is_err());
+        assert!(update("99.1.0", good).is_err());
+    }
+
+    #[test]
+    fn channels_have_their_own_feed() {
+        let base = "https://github.com/Spearfire/sps-target-generator/releases";
+        assert_eq!(
+            super::feed("stable"),
+            format!("{base}/latest/download/latest.json")
+        );
+        assert_eq!(
+            super::feed("beta"),
+            format!("{base}/download/beta/latest.json")
+        );
+    }
+}

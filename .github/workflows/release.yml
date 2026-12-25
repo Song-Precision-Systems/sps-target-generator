@@ -1,0 +1,64 @@
+name: Release
+
+# Push a tag to publish: v1.2.0 is stable, v1.2.0-1 is a beta.
+# (The Windows MSI format only allows a number after the dash.)
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal
+      - name: Check the tag and the signing key
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Cargo.toml says $version"; exit 1; }
+          test -s src-tauri/updater.pub || { echo "src-tauri/updater.pub is empty, make a key with npm run tauri signer generate"; exit 1; }
+          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "The TAURI_SIGNING_PRIVATE_KEY secret is missing"; exit 1; }
+          # The bundler checks its signatures against the same public key.
+          node -e '
+            const fs = require("fs"), file = "src-tauri/release.json";
+            const pubkey = fs.readFileSync("src-tauri/updater.pub", "utf8").trim();
+            const config = JSON.parse(fs.readFileSync(file, "utf8"));
+            fs.writeFileSync(file, JSON.stringify({ ...config, plugins: { updater: { pubkey } } }));
+          '
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --workspace
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          includeUpdaterJson: true
+          # People install the setup.exe, so updates must be one too.
+          updaterJsonPreferNsis: true
+          args: --config src-tauri/release.json
+      # The beta channel reads one fixed address, so every release, stable or
+      # not, copies its manifest there.
+      - name: Update the beta channel
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern latest.json
+          gh release view beta > /dev/null 2>&1 ||
+            gh release create beta --prerelease --title "Beta Channel" --notes "Holds the update manifest for the beta channel."
+          gh release upload beta latest.json --clobber

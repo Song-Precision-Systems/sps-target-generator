@@ -1,0 +1,466 @@
+{
+  "style": "dot_drill",
+  "units": {
+    "length": "in",
+    "distance": "yd",
+    "angle": "moa"
+  },
+  "distance": 182880000000,
+  "paper": {
+    "size": "letter",
+    "width": 203200000,
+    "height": 254000000,
+    "orientation": "portrait",
+    "margin": 12700000
+  },
+  "tile": {
+    "on": false,
+    "width": 381000000,
+    "height": 508000000,
+    "overlap": 12700000,
+    "marks": true
+  },
+  "grid": {
+    "style": "solid",
+    "square": {
+      "kind": "length",
+      "nm": 25400000
+    },
+    "divisions": 5,
+    "major_every": 1,
+    "extent": "sheet",
+    "border": true,
+    "minor_weight": 100,
+    "square_weight": 250,
+    "major_weight": 500,
+    "border_weight": 750,
+    "minor_color": "#000000",
+    "major_color": "#000000"
+  },
+  "layout": {
+    "rows": 3,
+    "cols": 3,
+    "spacing_x": null,
+    "spacing_y": null,
+    "snap": true,
+    "auto_centre": true,
+    "offset_x": 0,
+    "offset_y": 0,
+    "numbering": true,
+    "line_weight": 1000,
+    "text_size": 8000
+  },
+  "aim": {
+    "shape": "dot",
+    "size": {
+      "kind": "length",
+      "nm": 25400000
+    },
+    "weight": 2000,
+    "filled": false,
+    "dot": {
+      "kind": "length",
+      "nm": 0
+    }
+  },
+  "ink": "#000000",
+  "options": {
+    "sight": {
+      "cross": true,
+      "cross_weight": 1000
+    },
+    "dots": {
+      "largest": {
+        "kind": "length",
+        "nm": 25400000
+      },
+      "smallest": {
+        "kind": "length",
+        "nm": 12700000
+      },
+      "step": null,
+      "order": "each_row",
+      "number_side": "below"
+    },
+    "load": {
+      "kind": "charge",
+      "unit": "gr",
+      "charge_start": 41000,
+      "charge_step": 300,
+      "seat_start": 71120000,
+      "seat_step": 76200,
+      "bull": {
+        "kind": "length",
+        "nm": 25400000
+      },
+      "rings": 1,
+      "label_side": "below",
+      "shots": 3,
+      "round_robin": true,
+      "fields": true
+    },
+    "tall": {
+      "tick": {
+        "kind": "angle",
+        "micro": 1000000,
+        "unit": "moa"
+      },
+      "range": 0,
+      "line_height": null,
+      "label_every": 5,
+      "tick_width": {
+        "kind": "length",
+        "nm": 12700000
+      },
+      "major_width": {
+        "kind": "length",
+        "nm": 25400000
+      },
+      "line_weight": 1500
+    },
+    "box": {
+      "size": {
+        "kind": "angle",
+        "micro": 4000000,
+        "unit": "moa"
+      },
+      "start": "bottom_left",
+      "turn": "clockwise",
+      "ring": {
+        "kind": "length",
+        "nm": 19050000
+      },
+      "zero_mark": true,
+      "labels": true,
+      "clicks": true,
+      "click": {
+        "kind": "angle",
+        "micro": 250000,
+        "unit": "moa"
+      },
+      "text_1": "",
+      "text_2": "",
+      "text_3": "",
+      "text_4": ""
+    },
+    "bull": {
+      "count": 5,
+      "pattern": "x",
+      "spacing": null,
+      "outer": {
+        "kind": "length",
+        "nm": 38100000
+      },
+      "inner": {
+        "kind": "length",
+        "nm": 12700000
+      },
+      "rings": 3
+    },
+    "ladder": {
+      "tick": {
+        "kind": "angle",
+        "micro": 1000000,
+        "unit": "moa"
+      },
+      "range": 0,
+      "label_every": 1,
+      "halves": true,
+      "horizontal": true,
+      "vertical": true,
+      "tick_width": {
+        "kind": "length",
+        "nm": 7620000
+      }
+    },
+    "steel": {
+      "shape": "torso",
+      "plate": {
+        "kind": "length",
+        "nm": 76200000
+      },
+      "sim_start": 91440000000,
+      "sim_step": 91440000000,
+      "sims": 3,
+      "per_row": 0,
+      "filled": false,
+      "labels": true
+    },
+    "rack": {
+      "shape": "gong",
+      "plate": {
+        "kind": "length",
+        "nm": 152400000
+      },
+      "sim_start": 548640000000,
+      "sim_step": 182880000000,
+      "sims": 4,
+      "per_row": 7,
+      "beam": true,
+      "filled": true,
+      "labels": true
+    }
+  },
+  "stash": {
+    "sight_in": {
+      "grid": {
+        "style": "solid",
+        "square": {
+          "kind": "length",
+          "nm": 25400000
+        },
+        "divisions": 5,
+        "major_every": 1,
+        "extent": "sheet",
+        "border": true,
+        "minor_weight": 100,
+        "square_weight": 250,
+        "major_weight": 500,
+        "border_weight": 750,
+        "minor_color": "#000000",
+        "major_color": "#000000"
+      },
+      "layout": {
+        "rows": 1,
+        "cols": 1,
+        "spacing_x": null,
+        "spacing_y": null,
+        "snap": true,
+        "auto_centre": true,
+        "offset_x": 0,
+        "offset_y": 0,
+        "numbering": false,
+        "line_weight": 1000,
+        "text_size": 8000
+      },
+      "aim": {
+        "shape": "diamond",
+        "size": {
+          "kind": "length",
+          "nm": 25400000
+        },
+        "weight": 2000,
+        "filled": false,
+        "dot": {
+          "kind": "length",
+          "nm": 3302000
+        }
+      }
+    },
+    "load_dev": {
+      "grid": {
+        "style": "solid",
+        "square": {
+          "kind": "length",
+          "nm": 25400000
+        },
+        "divisions": 5,
+        "major_every": 1,
+        "extent": "sheet",
+        "border": true,
+        "minor_weight": 100,
+        "square_weight": 250,
+        "major_weight": 500,
+        "border_weight": 750,
+        "minor_color": "#000000",
+        "major_color": "#000000"
+      },
+      "layout": {
+        "rows": 2,
+        "cols": 4,
+        "spacing_x": null,
+        "spacing_y": null,
+        "snap": true,
+        "auto_centre": true,
+        "offset_x": 0,
+        "offset_y": 0,
+        "numbering": true,
+        "line_weight": 1500,
+        "text_size": 8000
+      },
+      "aim": {
+        "shape": "dot",
+        "size": {
+          "kind": "length",
+          "nm": 6350000
+        },
+        "weight": 1500,
+        "filled": false,
+        "dot": {
+          "kind": "length",
+          "nm": 0
+        }
+      }
+    },
+    "aim_grid": {
+      "grid": {
+        "style": "solid",
+        "square": {
+          "kind": "length",
+          "nm": 25400000
+        },
+        "divisions": 5,
+        "major_every": 1,
+        "extent": "sheet",
+        "border": true,
+        "minor_weight": 100,
+        "square_weight": 250,
+        "major_weight": 500,
+        "border_weight": 750,
+        "minor_color": "#000000",
+        "major_color": "#000000"
+      },
+      "layout": {
+        "rows": 3,
+        "cols": 3,
+        "spacing_x": null,
+        "spacing_y": null,
+        "snap": true,
+        "auto_centre": true,
+        "offset_x": 0,
+        "offset_y": 0,
+        "numbering": true,
+        "line_weight": 1000,
+        "text_size": 8000
+      },
+      "aim": {
+        "shape": "diamond",
+        "size": {
+          "kind": "length",
+          "nm": 20320000
+        },
+        "weight": 2000,
+        "filled": false,
+        "dot": {
+          "kind": "length",
+          "nm": 3302000
+        }
+      }
+    }
+  },
+  "card": {
+    "on": true,
+    "fields": [
+      {
+        "id": "date",
+        "on": true,
+        "value": ""
+      },
+      {
+        "id": "distance",
+        "on": true,
+        "value": ""
+      },
+      {
+        "id": "temp_da",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "wind",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "group_size",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "charge",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "velocity",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "es_sd",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "coal",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "cbto",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "jump",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "primer",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "shooter",
+        "on": true,
+        "value": ""
+      },
+      {
+        "id": "rifle",
+        "on": true,
+        "value": ""
+      },
+      {
+        "id": "cartridge",
+        "on": true,
+        "value": ""
+      },
+      {
+        "id": "brass",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "powder",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "bullet",
+        "on": false,
+        "value": ""
+      },
+      {
+        "id": "notes",
+        "on": true,
+        "value": ""
+      }
+    ],
+    "fill_date": false,
+    "fill_distance": false,
+    "row_height": 10160000,
+    "notes_height": 16933332,
+    "weight": 750
+  },
+  "sheet": {
+    "header": true,
+    "logo": true,
+    "brand": "Song Precision Systems",
+    "title": "",
+    "show_distance": true,
+    "scale_note": true,
+    "scale_bars": true,
+    "footer_note": "Print at 100% // Actual size",
+    "rule_weight": 1000,
+    "crop_marks": false
+  },
+  "export": {
+    "format": "pdf",
+    "dpi": 300,
+    "copies": 1,
+    "name": "SPS_{Style}_{Distance}_{YYYY-MM-DD}",
+    "open_after": true,
+    "ladder_pages": 1
+  }
+}

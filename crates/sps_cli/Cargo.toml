@@ -1,0 +1,17 @@
+[package]
+name = "sps_cli"
+description = "Command-line renderer for SPS Target Generator"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sps-cli"
+path = "src/main.rs"
+
+[dependencies]
+sps_core.workspace = true
+sps_export.workspace = true
