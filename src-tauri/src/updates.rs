@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn channels_have_their_own_feed() {
-        let base = "https://github.com/Spearfire/sps-target-generator/releases";
+        let base = "https://github.com/Song-Precision-Systems/sps-target-generator/releases";
         assert_eq!(
             super::feed("stable"),
             format!("{base}/latest/download/latest.json")
