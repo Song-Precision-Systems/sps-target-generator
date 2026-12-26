@@ -1,8 +1,13 @@
 name: Release
 
-# Raising the version in Cargo.toml publishes it: the tag and the release are
-# made here. 1.2.0 is stable, 1.2.0-1 is a beta. (The Windows MSI format only
-# allows a number after the dash.) A push with an old version does nothing.
+# Raising the version in Cargo.toml publishes it. 1.2.0 is stable, 1.2.0-1 is a
+# beta. (The Windows MSI format only allows a number after the dash.) A push with
+# the version that is already out does nothing.
+#
+# There are always the same two releases:
+#   installer  The universal installer, for people to download. It is the latest
+#              release, so its latest.json is the one the app updates from.
+#   beta       The files of each version, and the manifest for the beta channel.
 on:
   push:
     branches: [main]
@@ -24,11 +29,15 @@ jobs:
       - uses: actions/checkout@v5
       - name: Look for a version that is not out yet
         id: look
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           test -n "$version"
-          tags=$(git ls-remote --tags origin "refs/tags/v$version")
-          new=$([ -z "$tags" ] && echo true || echo false)
+          case "$version" in *-*) from=beta ;; *) from=installer ;; esac
+          out=$(gh release download "$from" --pattern latest.json --output - 2> /dev/null |
+            sed -n 's/^ *"version": "\(.*\)",*$/\1/p' || true)
+          new=$([ "$out" = "$version" ] && echo false || echo true)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "new=$new" >> "$GITHUB_OUTPUT"
           echo "Version $version, new: $new"
@@ -49,8 +58,6 @@ jobs:
     needs: version
     if: needs.version.outputs.new == 'true'
     runs-on: windows-latest
-    env:
-      TAG: v${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -75,33 +82,17 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo test --workspace
-      - uses: tauri-apps/tauri-action@v0
+      - name: Build and sign
+        run: npm run tauri build -- --config src-tauri/release.json
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ env.TAG }}
-          releaseName: ${{ env.TAG }}
-          releaseCommitish: ${{ github.sha }}
-          prerelease: ${{ contains(env.TAG, '-') }}
-          includeUpdaterJson: true
-          # People install the setup.exe, so updates must be one too.
-          updaterJsonPreferNsis: true
-          args: --config src-tauri/release.json
-      # The beta channel reads one fixed address, so every release, stable or
-      # not, copies its manifest there.
-      - name: Update the beta channel
+      - name: Publish the app
         shell: bash
+        run: bash .github/publish.sh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # The build leaves its own copy of this file here.
-          gh release download "$TAG" --pattern latest.json --clobber
-          gh release view beta > /dev/null 2>&1 ||
-            gh release create beta --prerelease --title "Beta Channel" --notes "Holds the update manifest for the beta channel."
-          gh release upload beta latest.json --clobber
-
+          VERSION: ${{ needs.version.outputs.version }}
   # The universal installer has one fixed address, and is only built again when
   # its own version is raised. After the app, so it can try the newest release.
   installer:
@@ -127,7 +118,7 @@ jobs:
           if grep -qaiE 'vcruntime|msvcp' "$FILE"; then echo "It needs the C runtime"; exit 1; fi
           notes="Always installs the newest version of SPS Target Generator."
           gh release view installer > /dev/null 2>&1 ||
-            gh release create installer --prerelease --target "$GITHUB_SHA" --title "Universal Installer" --notes "$notes"
+            gh release create installer --latest=false --target "$GITHUB_SHA" --title "Universal Installer" --notes "$notes"
           gh release upload installer "$FILE" --clobber
           # Marked last, so a failed upload is tried again. GitHub refuses the edit
           # if the release points at a commit with older workflows than main.
