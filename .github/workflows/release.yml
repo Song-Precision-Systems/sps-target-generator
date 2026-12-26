@@ -19,6 +19,7 @@ jobs:
     outputs:
       version: ${{ steps.look.outputs.version }}
       new: ${{ steps.look.outputs.new }}
+      installer: ${{ steps.installer.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - name: Look for a version that is not out yet
@@ -31,6 +32,17 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "new=$new" >> "$GITHUB_OUTPUT"
           echo "Version $version, new: $new"
+      - name: Look for an installer that is not out yet
+        id: installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' installer/Cargo.toml | head -1)
+          test -n "$version"
+          out=$(gh release view installer --json name --jq .name 2> /dev/null || true)
+          if [ "$out" = "Universal Installer $version" ]; then version=; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Installer to publish: ${version:-none}"
 
   windows:
     needs: version
@@ -88,3 +100,33 @@ jobs:
           gh release view beta > /dev/null 2>&1 ||
             gh release create beta --prerelease --title "Beta Channel" --notes "Holds the update manifest for the beta channel."
           gh release upload beta latest.json --clobber
+
+  # The universal installer has one fixed address, and is only built again when
+  # its own version is raised. After the app, so it can try the newest release.
+  installer:
+    needs: [version, windows]
+    if: ${{ !cancelled() && needs.version.outputs.installer != '' && needs.windows.result != 'failure' }}
+    runs-on: windows-latest
+    env:
+      # Nothing to install first: the C runtime is built in.
+      RUSTFLAGS: -C target-feature=+crt-static
+      FILE: target/release/SPS-Target-Generator-Setup.exe
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal
+      - name: Test it, with a real download too
+        run: cargo test --release --locked -p sps_installer -- --include-ignored
+      - run: cargo build --release --locked -p sps_installer
+      - name: Publish it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: Universal Installer ${{ needs.version.outputs.installer }}
+        run: |
+          if grep -qaiE 'vcruntime|msvcp' "$FILE"; then echo "It needs the C runtime"; exit 1; fi
+          notes="Always installs the newest version of SPS Target Generator."
+          gh release view installer > /dev/null 2>&1 ||
+            gh release create installer --prerelease --target "$GITHUB_SHA" --title "Universal Installer" --notes "$notes"
+          gh release upload installer "$FILE" --clobber
+          # Named last, so a failed upload is tried again.
+          gh release edit installer --title "$TITLE"

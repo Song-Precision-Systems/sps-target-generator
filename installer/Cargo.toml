@@ -1,7 +1,8 @@
 [package]
 name = "sps_installer"
 description = "Downloads and runs the newest SPS Target Generator setup"
-# Its own number. It fetches whatever is newest, so it only changes if this does.
+# Its own number. It fetches whatever is newest, so it only changes if this does,
+# or if the update key or the repository's address does. Raising it publishes it.
 version = "1.0.0"
 edition.workspace = true
 authors.workspace = true
