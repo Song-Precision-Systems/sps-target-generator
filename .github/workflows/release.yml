@@ -128,5 +128,6 @@ jobs:
           gh release view installer > /dev/null 2>&1 ||
             gh release create installer --prerelease --target "$GITHUB_SHA" --title "Universal Installer" --notes "$notes"
           gh release upload installer "$FILE" --clobber
-          # Named last, so a failed upload is tried again.
-          gh release edit installer --title "$TITLE"
+          # Named last, so a failed upload is tried again. GitHub refuses the edit
+          # if the release points at a commit with older workflows than main.
+          gh release edit installer --title "$TITLE" --target "$GITHUB_SHA"
