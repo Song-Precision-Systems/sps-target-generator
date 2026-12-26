@@ -222,6 +222,8 @@ impl Default for Grid {
 
 /// Rows or columns. A 120 in tiled sheet has room for about 60 of 1 in dots.
 pub const MOST_ROWS: i64 = 100;
+/// The longest side of a sheet, and the largest anything on one can be: 10 ft.
+pub const LARGEST: Nm = 120 * IN;
 
 /// Targets that can be placed by hand on one sheet.
 pub const MOST_SPOTS: usize = 400;
@@ -992,7 +994,7 @@ impl Config {
     pub fn clean(&mut self) {
         let clamp = |v: &mut i64, lo: i64, hi: i64| *v = (*v).clamp(lo, hi);
         let size = |s: &mut Size, lo: Nm, dist: Nm| {
-            let hi = 100 * IN;
+            let hi = LARGEST;
             match s {
                 Size::Length { nm } => *nm = (*nm / 2 * 2).clamp(lo, hi),
                 Size::Angle { micro, unit } => {
@@ -1008,12 +1010,12 @@ impl Config {
         self.version = VERSION;
         clamp(&mut self.distance, YD, 5000 * YD);
         let d = self.distance;
-        clamp(&mut self.paper.width, 3 * IN, 60 * IN);
-        clamp(&mut self.paper.height, 3 * IN, 60 * IN);
+        clamp(&mut self.paper.width, 3 * IN, LARGEST);
+        clamp(&mut self.paper.height, 3 * IN, LARGEST);
         let (w, h) = self.paper.dims();
         self.paper.margin = (self.paper.margin / 2 * 2).clamp(0, w.min(h) / 8 * 2);
-        clamp(&mut self.tile.width, 3 * IN, 120 * IN);
-        clamp(&mut self.tile.height, 3 * IN, 120 * IN);
+        clamp(&mut self.tile.width, 3 * IN, LARGEST);
+        clamp(&mut self.tile.height, 3 * IN, LARGEST);
         self.tile.width = self.tile.width / 2 * 2;
         self.tile.height = self.tile.height / 2 * 2;
         self.tile.overlap = (self.tile.overlap / 2 * 2).clamp(0, IN);
@@ -1028,14 +1030,14 @@ impl Config {
         for s in [&mut l.spacing_x, &mut l.spacing_y].into_iter().flatten() {
             size(s, MM, d);
         }
-        clamp(&mut l.offset_x, -20 * IN, 20 * IN);
-        clamp(&mut l.offset_y, -20 * IN, 20 * IN);
-        l.text_size = l.text_size.clamp(4_000, 36_000);
+        clamp(&mut l.offset_x, -LARGEST / 2, LARGEST / 2);
+        clamp(&mut l.offset_y, -LARGEST / 2, LARGEST / 2);
+        l.text_size = l.text_size.clamp(4_000, 72_000);
         l.spots.truncate(MOST_SPOTS);
         l.custom &= !l.spots.is_empty();
         for s in &mut l.spots {
-            clamp(&mut s.x, -60 * IN, 60 * IN);
-            clamp(&mut s.y, -60 * IN, 60 * IN);
+            clamp(&mut s.x, -LARGEST, LARGEST);
+            clamp(&mut s.y, -LARGEST, LARGEST);
             if let Some(size_of) = &mut s.size {
                 size(size_of, MM / 2, d);
             }
@@ -1057,14 +1059,14 @@ impl Config {
             size(s, 0, d);
         }
         size(&mut o.load.bull, MM, d);
-        clamp(&mut o.load.rings, 1, 10);
-        clamp(&mut o.load.shots, 0, 10);
+        clamp(&mut o.load.rings, 1, 20);
+        clamp(&mut o.load.shots, 0, 20);
         clamp(&mut o.load.charge_start, 0, 1_000_000);
         clamp(&mut o.load.charge_step, -100_000, 100_000);
         clamp(&mut o.load.seat_start, -20 * IN, 20 * IN);
         clamp(&mut o.load.seat_step, -IN, IN);
         size(&mut o.tall.tick, MM / 2, d);
-        clamp(&mut o.tall.range, 0, 500);
+        clamp(&mut o.tall.range, 0, 1000);
         clamp(&mut o.tall.label_every, 1, 100);
         size(&mut o.tall.tick_width, 0, d);
         size(&mut o.tall.major_width, 0, d);
@@ -1080,23 +1082,23 @@ impl Config {
         }
         size(&mut o.bull.outer, MM, d);
         size(&mut o.bull.inner, 0, d);
-        clamp(&mut o.bull.rings, 1, 12);
+        clamp(&mut o.bull.rings, 1, 20);
         size(&mut o.ladder.tick, MM / 2, d);
-        clamp(&mut o.ladder.range, 0, 500);
+        clamp(&mut o.ladder.range, 0, 1000);
         clamp(&mut o.ladder.label_every, 1, 100);
         size(&mut o.ladder.tick_width, 0, d);
         size(&mut o.steel.plate, MM, d);
-        clamp(&mut o.steel.sims, 1, 8);
+        clamp(&mut o.steel.sims, 1, 20);
         clamp(&mut o.steel.per_row, 0, MOST_ROWS);
         clamp(&mut o.steel.sim_start, YD, 5000 * YD);
         clamp(&mut o.steel.sim_step, 0, 1000 * YD);
         size(&mut o.rack.plate, MM, d);
-        clamp(&mut o.rack.sims, 1, 8);
+        clamp(&mut o.rack.sims, 1, 20);
         clamp(&mut o.rack.per_row, 0, MOST_ROWS);
         clamp(&mut o.rack.sim_start, YD, 5000 * YD);
         clamp(&mut o.rack.sim_step, 0, 1000 * YD);
         clamp(&mut self.card.row_height, IN / 5, 2 * IN);
-        clamp(&mut self.card.notes_height, IN / 5, 6 * IN);
+        clamp(&mut self.card.notes_height, IN / 5, 12 * IN);
         // Settings saved by an older version may lack newer fields.
         for &id in FieldId::ALL {
             if self.card.field(id).is_none() {

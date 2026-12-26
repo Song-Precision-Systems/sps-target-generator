@@ -107,9 +107,9 @@ fn nudges_land_on_round_values() {
 #[test]
 fn the_square_note_is_exact() {
     let mut c = Config::default();
-    assert_eq!(square_note(&c), ("1 in".into(), "0.955 MOA".into()));
+    assert_eq!(square_note(&c, 1), ("1 in".into(), "0.955 MOA".into()));
     set(&mut c, "/grid/square", "1 moa").unwrap();
-    assert_eq!(square_note(&c), ("1 MOA".into(), "1.0472 in".into()));
+    assert_eq!(square_note(&c, 1), ("1 MOA".into(), "1.0472 in".into()));
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn huge_angles_stop_at_the_largest_size() {
         let mut c = Config::default();
         set(&mut c, "/grid/square", typed).unwrap();
         let size = c.grid.square.at(c.distance);
-        assert!((99 * IN..=100 * IN).contains(&size), "{typed}: {size}");
+        assert!((LARGEST - IN..=LARGEST).contains(&size), "{typed}: {size}");
     }
 }
 

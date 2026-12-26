@@ -3,8 +3,10 @@
 //! A slider counts whole steps, and only the core knows what a step is, so
 //! wherever it stops is an exact round size and never a pixel's worth of one.
 
-use crate::model::{ChargeUnit, Config, Style};
-use crate::targets::Target;
+use crate::fields;
+use crate::model::{ChargeUnit, Config, Style, LARGEST, MOST_ROWS};
+use crate::place::wt;
+use crate::targets::{Count, Target};
 use crate::units::{scaled, AngleUnit, DistanceUnit, LengthUnit, Nm, Size, CM, IN, MM, YD};
 use serde::Serialize;
 use serde_json::Value;
@@ -85,10 +87,100 @@ impl Slider {
     }
 }
 
-/// Up to about four times what the setting starts as, in steps that suit it.
-/// `now` is the size it has, `start` the one a new target has, and `most` the
-/// largest that fits.
-pub fn size(cfg: &Config, id: &str, now: Size, start: Size, most: Option<Nm>) -> Option<Slider> {
+/// The most from `lo` to `hi` that the sheet still holds, or `hi` if nothing
+/// is. `with` makes the change, and `ok` says whether it all fits.
+fn holds(
+    cfg: &Config,
+    (lo, hi): (i64, i64),
+    with: impl Fn(&mut Config, i64),
+    ok: impl Fn(&Count, i64) -> bool,
+) -> i64 {
+    let fits = |v: i64| {
+        let mut c = cfg.clone();
+        with(&mut c, v);
+        ok(&fields::count(&c, c.style), v)
+    };
+    if lo >= hi || fits(hi) {
+        return hi;
+    }
+    // The very smallest steel is too small to print.
+    let some = std::iter::successors(Some(lo.max(1)), |v| Some(2 * v));
+    match some.take_while(|v| *v < hi).find(|v| fits(*v)) {
+        Some(v) => between(v, hi, fits),
+        None => hi,
+    }
+}
+
+/// The last that fits, where `yes` does and `no` doesn't.
+fn between(mut yes: i64, mut no: i64, fits: impl Fn(i64) -> bool) -> i64 {
+    while no - yes > 1 {
+        let mid = yes + (no - yes) / 2;
+        match fits(mid) {
+            true => yes = mid,
+            false => no = mid,
+        }
+    }
+    yes
+}
+
+/// Sizes that a sheet can be too small for, so that there is no target left.
+fn size_of<'a>(cfg: &'a mut Config, id: &str) -> Option<&'a mut Size> {
+    let o = &mut cfg.options;
+    Some(match id {
+        "/aim/size" => &mut cfg.aim.size,
+        "/aim/dot" => &mut cfg.aim.dot,
+        "/options/sight/zero_dot" => &mut o.sight.zero_dot,
+        "/options/dots/largest" => &mut o.dots.largest,
+        "/options/dots/smallest" => &mut o.dots.smallest,
+        "/options/load/bull" => &mut o.load.bull,
+        "/options/tall/tick_width" => &mut o.tall.tick_width,
+        "/options/tall/major_width" => &mut o.tall.major_width,
+        "/options/box/size" => &mut o.box_test.size,
+        "/options/box/ring" => &mut o.box_test.ring,
+        "/options/bull/outer" => &mut o.bull.outer,
+        "/options/bull/inner" => &mut o.bull.inner,
+        "/options/steel/plate" => &mut o.steel.plate,
+        "/options/rack/plate" => &mut o.rack.plate,
+        _ => return None,
+    })
+}
+
+/// How large a size can get.
+#[derive(Clone, Copy)]
+pub enum Most {
+    /// A target placed by hand has a size that just reaches the edge.
+    Exactly(Nm),
+    /// Anything else goes as far as the width and height for targets allow.
+    Room((Nm, Nm)),
+}
+
+/// The largest that makes any difference on a sheet with `w` by `h` for
+/// targets.
+fn largest(cfg: &Config, id: &str, (w, h): (Nm, Nm), start: Size) -> Nm {
+    let (o, at) = (&cfg.options, |s: Size| s.at(cfg.distance));
+    let line = wt(cfg.layout.line_weight);
+    match id {
+        "/layout/spacing_x" => w,
+        "/layout/spacing_y" | "/options/tall/line_height" => h,
+        // At least one tick each way.
+        "/options/tall/tick" => h / 2,
+        "/options/ladder/tick" => w.min(h) * 9 / 20,
+        // The rings go where they would meet.
+        "/options/box/ring" => at(o.box_test.size) - line - MM / 10,
+        "/options/dots/step" => at(o.dots.largest).max(at(o.dots.smallest)),
+        // What a scope moves with one click, not a size on the sheet.
+        "/options/box/click" => 4 * at(start),
+        // Steel is as large as it is far away.
+        "/options/steel/plate" | "/options/rack/plate" => LARGEST,
+        _ => w.min(h),
+    }
+}
+
+/// As far as the sheet goes, in steps that suit what the setting starts as.
+/// `now` is the size it has and `start` the one a new target has. How far
+/// never depends on `now`, so the slider keeps still while it is dragged.
+pub fn size(cfg: &Config, id: &str, now: Size, start: Size, most: Most) -> Option<Slider> {
+    let first = start;
     let d = cfg.distance;
     let start = match start.raw() {
         0 => Size::nm(IN / 8),
@@ -98,21 +190,13 @@ pub fn size(cfg: &Config, id: &str, now: Size, start: Size, most: Option<Nm>) ->
         Size::Length { .. } => nm,
         Size::Angle { unit, .. } => (unit.measure(nm, d) * 1e6) as i64,
     };
-    let (start, step) = match (now, start) {
-        (Size::Length { .. }, _) => {
-            let nm = start.at(d);
-            (nm, length_step(nm, cfg.units.length))
-        }
+    let step = match (now, start) {
+        (Size::Length { .. }, _) => length_step(start.at(d), cfg.units.length),
         (Size::Angle { unit, .. }, Size::Angle { micro, unit: u }) if u == unit => {
-            (micro, angle_step(micro, unit))
+            angle_step(micro, unit)
         }
-        (Size::Angle { unit, .. }, _) => {
-            let micro = in_unit(start.at(d));
-            (micro, angle_step(micro, unit))
-        }
+        (Size::Angle { unit, .. }, _) => angle_step(in_unit(start.at(d)), unit),
     };
-    let steps = |v: i64| div_up(v.into(), step.into()) * step;
-    let (hi, now) = (steps(4 * start), steps(now.raw()));
     let lo = if may_be_zero(id) {
         0
     } else {
@@ -120,10 +204,30 @@ pub fn size(cfg: &Config, id: &str, now: Size, start: Size, most: Option<Nm>) ->
         let least = if id == "/options/box/size" { CM } else { MM };
         in_unit(least).max(step)
     };
-    match most {
-        Some(m) => Slider::between(lo, hi.max(now).min(in_unit(m.max(0))), step, 1),
-        None => Slider::up_to(lo, hi, now, step),
-    }
+    let room = match most {
+        Most::Exactly(m) => return Slider::between(lo, in_unit(m.max(0)), step, 1),
+        Most::Room(room) => room,
+    };
+    let hi = in_unit(largest(cfg, id, room, first).max(MM));
+    let mut own = cfg.clone();
+    let hi = match size_of(&mut own, id) {
+        None => hi,
+        Some(_) => {
+            let ends = (div_up(lo.into(), step.into()), hi / step);
+            let with = |c: &mut Config, k: i64| {
+                if let Some(s) = size_of(c, id) {
+                    *s = now.with_raw(k * step);
+                }
+            };
+            let zero = id == "/options/sight/zero_dot";
+            step * holds(cfg, ends, with, |c, _| {
+                c.drawn > 0 && !(zero && c.short.is_some())
+            })
+        }
+    };
+    // Even the smallest sheet has some choice.
+    let first = div_up(lo.into(), step.into()) * step;
+    Slider::between(first, hi.max(first + step), step, 1)
 }
 
 /// Sizes where 0 leaves something off.
@@ -142,29 +246,72 @@ fn may_be_zero(id: &str) -> bool {
 /// Line weights and type, in thousandths of a point.
 pub fn points(id: &str, now: i64) -> Option<Slider> {
     let (lo, hi, step) = match id {
-        "/layout/text_size" => (4_000, 36_000, 500),
+        "/layout/text_size" => (4_000, 72_000, 500),
         // Grid lines are the thinnest on the sheet.
-        _ if id.starts_with("/grid/") => (50, 3_000, 50),
-        _ => (250, 8_000, 250),
+        _ if id.starts_with("/grid/") => (50, 20_000, 50),
+        _ => (250, 20_000, 250),
     };
     Slider::up_to(lo, hi, now, step)
 }
 
-/// How many of something.
-pub fn count(id: &str, now: i64) -> Option<Slider> {
+/// Numbers of things that a sheet only has room for so many of.
+fn count_of<'a>(cfg: &'a mut Config, id: &str) -> Option<&'a mut i64> {
+    let o = &mut cfg.options;
+    Some(match id {
+        "/layout/rows" => &mut cfg.layout.rows,
+        "/layout/cols" => &mut cfg.layout.cols,
+        "/options/bull/count" => &mut o.bull.count,
+        "/options/steel/per_row" => &mut o.steel.per_row,
+        "/options/rack/per_row" => &mut o.rack.per_row,
+        "/options/tall/range" => &mut o.tall.range,
+        "/options/ladder/range" => &mut o.ladder.range,
+        _ => return None,
+    })
+}
+
+/// How many of something: as many as fit, for what is on the sheet.
+pub fn count(cfg: &Config, id: &str, now: i64) -> Option<Slider> {
+    let most = |least: i64, most: i64| {
+        let with = |c: &mut Config, n: i64| {
+            if let Some(v) = count_of(c, id) {
+                *v = n;
+            }
+        };
+        // Rows of racks are not counted, only whether they fit.
+        let racks = matches!(cfg.style, Style::Steel | Style::PlateRack);
+        let all = |c: &Count, n: i64| match id {
+            _ if racks => c.short.is_none(),
+            "/layout/rows" => c.rows >= n,
+            "/layout/cols" => c.cols >= n,
+            "/options/bull/count" => c.drawn >= n,
+            _ => c.short.is_none(),
+        };
+        let fits = |n: i64| {
+            let mut c = cfg.clone();
+            with(&mut c, n);
+            all(&fields::count(&c, c.style), n)
+        };
+        // Few fit on most sheets, so look among the small numbers first.
+        let mut n = 1;
+        while n < most && fits(2 * n) {
+            n *= 2;
+        }
+        between(n, 2 * n, fits).clamp(least, most)
+    };
     let (lo, hi, step) = match id {
-        "/grid/divisions" | "/grid/major_every" | "/options/load/rings" => (1, 10, 1),
-        "/options/load/shots" => (0, 10, 1),
-        "/options/bull/rings" => (1, 12, 1),
-        "/options/tall/label_every" | "/options/ladder/label_every" => (1, 20, 1),
-        "/options/steel/sims" | "/options/rack/sims" => (1, 8, 1),
-        "/layout/rows" | "/layout/cols" | "/options/rack/per_row" => (1, 12, 1),
-        "/options/bull/count" => (1, 30, 1),
+        "/grid/divisions" => (1, 20, 1),
+        "/grid/major_every" => (1, 100, 1),
+        "/options/load/rings" | "/options/bull/rings" => (1, 20, 1),
+        "/options/load/shots" => (0, 20, 1),
+        "/options/tall/label_every" | "/options/ladder/label_every" => (1, 100, 1),
+        "/options/steel/sims" | "/options/rack/sims" => (1, 20, 1),
+        "/layout/rows" | "/layout/cols" | "/options/rack/per_row" => (1, most(2, MOST_ROWS), 1),
+        "/options/bull/count" => (1, most(2, 1_000), 1),
         // The far left is automatic: the sheet has no one number to start from.
-        "/options/steel/per_row" => (0, 12, 1),
-        "/options/tall/range" | "/options/ladder/range" => (0, 60, 1),
+        "/options/steel/per_row" => (0, most(2, MOST_ROWS), 1),
+        "/options/tall/range" | "/options/ladder/range" => (0, most(2, 1_000), 1),
         "/export/dpi" => (100, 1_200, 50),
-        "/export/ladder_pages" => (1, 10, 1),
+        "/export/ladder_pages" => (1, 50, 1),
         _ => return None,
     };
     Slider::up_to(lo, hi, now, step)
@@ -173,15 +320,16 @@ pub fn count(id: &str, now: i64) -> Option<Slider> {
 /// How far away something is.
 pub fn distance(cfg: &Config, id: &str, now: Nm) -> Option<Slider> {
     let unit = cfg.units.distance;
-    let (yard, step) = match unit {
-        DistanceUnit::Ft => (3 * unit.nm(), 10 * unit.nm()),
-        _ => (unit.nm(), 5 * unit.nm()),
+    let step = match unit {
+        DistanceUnit::Ft => 10 * unit.nm(),
+        _ => 5 * unit.nm(),
     };
     let (lo, hi) = match id {
-        "/distance" => (step, 1_000 * yard),
+        "/distance" => (step, 5_000 * YD),
+        // As far as the bullet's path is known well enough.
         "/options/sight/zero_distance" => (10 * YD, 500 * YD),
-        "/options/steel/sim_start" | "/options/rack/sim_start" => (step, 1_500 * yard),
-        "/options/steel/sim_step" | "/options/rack/sim_step" => (0, 500 * yard),
+        "/options/steel/sim_start" | "/options/rack/sim_start" => (step, 5_000 * YD),
+        "/options/steel/sim_step" | "/options/rack/sim_step" => (0, 1_000 * YD),
         _ => return None,
     };
     Slider::up_to(lo, hi, now, step)
@@ -190,10 +338,10 @@ pub fn distance(cfg: &Config, id: &str, now: Nm) -> Option<Slider> {
 /// Powder, in thousandths of a grain or gram.
 pub fn charge(cfg: &Config, id: &str, now: i64) -> Option<Slider> {
     let (hi, step) = match (id, cfg.options.load.unit) {
-        ("/options/load/charge_start", ChargeUnit::Gr) => (100_000, 500),
-        ("/options/load/charge_start", ChargeUnit::G) => (7_000, 50),
-        (_, ChargeUnit::Gr) => (3_000, 100),
-        (_, ChargeUnit::G) => (200, 10),
+        ("/options/load/charge_start", ChargeUnit::Gr) => (300_000, 500),
+        ("/options/load/charge_start", ChargeUnit::G) => (20_000, 50),
+        (_, ChargeUnit::Gr) => (10_000, 100),
+        (_, ChargeUnit::G) => (600, 10),
     };
     Slider::up_to(0, hi, now, step)
 }
@@ -219,19 +367,19 @@ pub fn length(cfg: &Config, id: &str, now: Nm) -> Option<Slider> {
         "/layout/offset_x" => Slider::between(-half(w), half(w), step, 1),
         "/layout/offset_y" => Slider::between(-half(h), half(h), step, 1),
         "/options/sight/scope_height" => Slider::between(0, 6 * IN, step, 1),
-        "/options/load/seat_start" => Slider::up_to(0, 4 * IN, now, pick(IN / 100, MM / 5)),
+        "/options/load/seat_start" => Slider::up_to(0, 6 * IN, now, pick(IN / 100, MM / 5)),
         // Deeper or longer, just as far either way.
         "/options/load/seat_step" => {
             let far = pick(IN / 20, MM);
             Slider::up_to(-far, far, now, pick(IN / 1000, MM / 50))
         }
         "/paper/width" | "/paper/height" => {
-            Slider::up_to(3 * IN, 24 * IN, now, pick(IN / 4, 5 * MM))
+            Slider::up_to(3 * IN, LARGEST, now, pick(IN / 4, 5 * MM))
         }
-        "/tile/width" | "/tile/height" => Slider::up_to(3 * IN, 48 * IN, now, pick(IN / 2, CM)),
+        "/tile/width" | "/tile/height" => Slider::up_to(3 * IN, LARGEST, now, pick(IN / 2, CM)),
         "/tile/overlap" => Slider::between(0, IN, step, 1),
-        "/card/row_height" => Slider::up_to(IN / 5, IN, now, step),
-        "/card/notes_height" => Slider::up_to(IN / 5, 3 * IN, now, step),
+        "/card/row_height" => Slider::up_to(IN / 5, 2 * IN, now, step),
+        "/card/notes_height" => Slider::up_to(IN / 5, 12 * IN, now, step),
         _ => None,
     }
 }

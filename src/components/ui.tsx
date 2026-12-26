@@ -3,7 +3,7 @@
 import { Check, ChevronDown, Info as InfoIcon } from "lucide-react";
 import { Checkbox as RCheckbox, Select as RSelect, Slider as RSlider, Switch as RSwitch, ToggleGroup, Tooltip } from "radix-ui";
 import { memo, useId, useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import { cn } from "../lib/cn";
 
 function Bubble({ children }: { children: ReactNode }) {
@@ -207,7 +207,12 @@ export function Select({
   );
 }
 
-/** A track filled from its start, or from the middle when it goes both ways. */
+/** How finely a long track is divided. */
+const TRACK = 2000;
+
+/** A track filled from its start, or from the middle when it goes both ways.
+    One with many steps gives the small ones more of the track, so that a size
+    is as easy to set on a large sheet as on a small one. */
 export function Slider({
   label,
   text,
@@ -226,16 +231,41 @@ export function Slider({
   onSlide: (to: number) => void;
   onDone: () => void;
 }) {
-  const part = (v: number) => ((v - min) / (max - min)) * 100;
+  const long = min >= 0 && max - min > 100;
+  const part = (v: number) => {
+    const p = (v - min) / (max - min);
+    return (long ? Math.sqrt(p) : p) * 100;
+  };
+  // One press is one step, wherever on the track.
+  const press = (e: KeyboardEvent) => {
+    const by: Record<string, number> = {
+      ArrowRight: 1,
+      ArrowUp: 1,
+      ArrowLeft: -1,
+      ArrowDown: -1,
+      PageUp: 10,
+      PageDown: -10,
+      Home: -Infinity,
+      End: Infinity,
+    };
+    const d = by[e.key];
+    if (!long || d === undefined) return;
+    e.preventDefault();
+    onSlide(Math.min(Math.max(Math.round(at) + d * (e.shiftKey ? 10 : 1), min), max));
+    onDone();
+  };
   const from = part(Math.min(Math.max(0, min), max));
   const [a, b] = [Math.min(from, part(at)), Math.max(from, part(at))];
   return (
     <RSlider.Root
-      min={min}
-      max={max}
+      min={long ? 0 : min}
+      max={long ? TRACK : max}
       step={1}
-      value={[at]}
-      onValueChange={([to]) => to !== undefined && onSlide(to)}
+      value={[long ? (part(at) / 100) * TRACK : at]}
+      onKeyDown={press}
+      onValueChange={([to]) => {
+        if (to !== undefined) onSlide(long ? Math.round(min + (max - min) * (to / TRACK) ** 2) : to);
+      }}
       onValueCommit={onDone}
       className="relative flex h-5 w-full touch-none items-center"
     >

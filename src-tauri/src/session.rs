@@ -650,7 +650,7 @@ impl Session {
             grid_box: [grid.x0, grid.y0, grid.x1, grid.y1].map(inch),
             length_unit: c.units.length.label().into(),
             render_ms,
-            square: fields::square_note(c),
+            square: fields::square_note(c, 1),
             distance: fmt_distance(c.distance, c.units.distance),
             summary,
             short,
@@ -829,7 +829,7 @@ mod tests {
             let known = all.find(|f| f.id == id);
             let f = known.or_else(|| v.card.iter().find(|f| f.id == id));
             let at = f.unwrap().slide.unwrap();
-            for to in [at.max - 1, at.min, at.max] {
+            for to in [at.max - 1, at.min, at.max, at.at.round() as i64] {
                 s.change(Step::Typing(7), |c| fields::slide(c, id, to))
                     .unwrap();
             }

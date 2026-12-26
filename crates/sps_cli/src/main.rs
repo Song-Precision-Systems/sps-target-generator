@@ -1,6 +1,6 @@
 //! Renders sheets without the app, so the core can be checked on its own.
 
-use sps_core::model::{Config, Format, Orientation, PaperSize, Style};
+use sps_core::model::{Config, Format, Orientation, PaperSize, Style, LARGEST};
 use sps_core::sheet;
 use sps_core::units::{parse_length, IN};
 use std::process::ExitCode;
@@ -112,9 +112,9 @@ fn run(args: Vec<String>) -> Result<String, String> {
                     );
                     if [paper.width, paper.height]
                         .iter()
-                        .any(|s| !(3 * IN..=60 * IN).contains(s))
+                        .any(|s| !(3 * IN..=LARGEST).contains(s))
                     {
-                        return Err("Paper must be 3 to 60 in on each side".into());
+                        return Err("Paper must be 3 to 120 in on each side".into());
                     }
                 }
             }

@@ -27,6 +27,8 @@ pub struct Count {
     pub short: Option<String>,
     /// Each target, for styles whose targets can be placed by hand.
     pub targets: Vec<Target>,
+    /// The width and height there are for targets.
+    pub room: (Nm, Nm),
 }
 
 /// One target that can be placed by hand, and how far it can be changed.
@@ -55,10 +57,12 @@ pub fn count(cfg: &Config, area: Rect) -> Count {
     d.count
 }
 
-/// Draw the grid and targets in `area`, and say how many. `page` counts load development sheets.
-pub fn draw(cv: &mut Canvas, cfg: &Config, area: Rect, page: i64) -> Count {
+/// Draw the grid and targets in `area`, and say how many, and how many squares
+/// apart the marks of a grid of dots or crosses are. `page` counts load
+/// development sheets.
+pub fn draw(cv: &mut Canvas, cfg: &Config, area: Rect, page: i64) -> (Count, i64) {
     if area.w() <= 0 || area.h() <= 0 {
-        return Count::default();
+        return (Count::default(), 1);
     }
     let own_grids = cfg.grid.extent == GridExtent::Target;
     let mut d = Draw::new(cfg, area);
@@ -68,8 +72,10 @@ pub fn draw(cv: &mut Canvas, cfg: &Config, area: Rect, page: i64) -> Count {
     } else {
         vec![area]
     };
+    // The same on all of them, so that one note is true of every grid.
+    let every = grid::every(cfg, &grids);
     for r in &grids {
-        grid::draw(cv, cfg, *r, grids.len());
+        grid::draw(cv, cfg, *r, every);
     }
     if cfg.style == Style::SightIn && cfg.options.sight.cross {
         let labels: Vec<Rect> = patches(&d.cv).collect();
@@ -78,7 +84,7 @@ pub fn draw(cv: &mut Canvas, cfg: &Config, area: Rect, page: i64) -> Count {
         }
     }
     cv.items.append(&mut d.cv.items);
-    d.count
+    (d.count, every as i64)
 }
 
 /// A grid around one target: whole squares if they hold the target, or else
@@ -192,7 +198,10 @@ impl<'a> Draw<'a> {
             cv: Canvas::new(&cfg.ink),
             text: wt(cfg.layout.text_size),
             line: cfg.layout.line_weight,
-            count: Count::default(),
+            count: Count {
+                room: (room.w().max(0), room.h().max(0)),
+                ..Count::default()
+            },
             counting: false,
         }
     }
@@ -299,7 +308,10 @@ impl<'a> Draw<'a> {
         let (rows, cols) = self.asked((1, 1));
         let cells = self.place.grid(rows, cols, least);
         self.counted_grid(&cells, (rows, cols), one);
-        cells.iter().for_each(|c| draw(self, c));
+        // The first is in a corner, with the least room: what fits there fits
+        // everywhere, so it is enough to count.
+        let some = if self.counting { 1 } else { cells.len() };
+        cells.iter().take(some).for_each(|c| draw(self, c));
         (cells, FILLS)
     }
 

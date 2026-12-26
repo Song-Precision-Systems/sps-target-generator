@@ -10,7 +10,7 @@ use crate::units::{scaled, Nm, IN, MM};
 /// Divisions closer than this would print as solid grey, so they are left out.
 const FINEST: Nm = MM / 4;
 /// The most intersection marks on one sheet; past this only every 2nd, 5th...
-/// is drawn.
+/// is drawn, and the sheet's note about the squares says so.
 const MOST_MARKS: i64 = 20_000;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -47,8 +47,25 @@ fn both(at: Nm) -> impl Iterator<Item = Nm> {
     [-at, at].into_iter().take(if at == 0 { 1 } else { 2 })
 }
 
-/// Draw the grid over `r`, sharing the sheet with `areas` grids in all.
-pub fn draw(cv: &mut Canvas, cfg: &Config, r: Rect, areas: usize) {
+/// How many squares apart to draw marks so that `areas` don't hold too many.
+/// Lines are always all drawn.
+pub fn every(cfg: &Config, areas: &[Rect]) -> usize {
+    if !matches!(cfg.grid.style, GridStyle::Dots | GridStyle::Crosses) {
+        return 1;
+    }
+    let square = cfg.grid.square.at(cfg.distance).max(1);
+    let marks = |k: usize| -> i64 {
+        let n = |side: Nm| 2 * (side.max(0) / 2 / (square * k as i64)) + 1;
+        areas.iter().map(|r| n(r.w()) * n(r.h())).sum()
+    };
+    [1, 2, 5, 10, 20, 50, 100, 200, 500]
+        .into_iter()
+        .find(|k| marks(*k) <= MOST_MARKS)
+        .unwrap_or(1000)
+}
+
+/// Draw the grid over `r`, with marks `every` so many squares.
+pub fn draw(cv: &mut Canvas, cfg: &Config, r: Rect, every: usize) {
     if r.w() <= 0 || r.h() <= 0 {
         return;
     }
@@ -88,7 +105,7 @@ pub fn draw(cv: &mut Canvas, cfg: &Config, r: Rect, areas: usize) {
                 cv.items[first..].iter_mut().for_each(|i| i.dotted = dotted);
             }
         }
-        GridStyle::Dots | GridStyle::Crosses => marks(cv, cfg, r, &xs, &ys, areas as i64),
+        GridStyle::Dots | GridStyle::Crosses => marks(cv, cfg, r, &xs, &ys, every),
         GridStyle::EdgeTicks => {
             for kind in [Kind::Minor, Kind::Square, Kind::Major] {
                 let (_, weight, color) = look(kind);
@@ -133,7 +150,14 @@ fn tick_len(k: Kind) -> Nm {
 }
 
 /// A dot or small cross where the lines of the squares meet.
-fn marks(cv: &mut Canvas, cfg: &Config, r: Rect, xs: &[(Nm, Kind)], ys: &[(Nm, Kind)], areas: i64) {
+fn marks(
+    cv: &mut Canvas,
+    cfg: &Config,
+    r: Rect,
+    xs: &[(Nm, Kind)],
+    ys: &[(Nm, Kind)],
+    every: usize,
+) {
     let g = &cfg.grid;
     let square = g.square.at(cfg.distance);
     let c = r.centre();
@@ -141,13 +165,6 @@ fn marks(cv: &mut Canvas, cfg: &Config, r: Rect, xs: &[(Nm, Kind)], ys: &[(Nm, K
         v.iter().filter(|l| l.1 != Kind::Minor).copied().collect()
     };
     let (xs, ys) = (whole(xs), whole(ys));
-    let every = [1usize, 2, 5, 10, 20, 50, 100, 200, 500]
-        .into_iter()
-        .find(|k| {
-            let n = |v: &[_]| 2 * v.len().div_ceil(*k) as i64;
-            n(&xs) * n(&ys) * areas <= MOST_MARKS
-        })
-        .unwrap_or(1000);
     cv.ink = g.major_color.as_str().into();
     for kind in [Kind::Square, Kind::Major] {
         let weight = match kind {

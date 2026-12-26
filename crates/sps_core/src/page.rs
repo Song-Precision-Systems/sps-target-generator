@@ -81,15 +81,18 @@ fn has_header(r: Rect) -> bool {
 
 /// Header, grid with its targets, and data card, filling `r`.
 fn compose(cv: &mut Canvas, cfg: &Config, r: Rect, today: &str, ladder: i64) -> Count {
-    if has_header(r) {
-        header(cv, cfg, r);
-    }
     let (target, card) = share_out(cfg, r);
+    let mut inside = Canvas::new(&cfg.ink);
+    let (count, every) = targets::draw(&mut inside, cfg, target, ladder);
+    if has_header(r) {
+        header(cv, cfg, r, every);
+    }
     let height = card::height(&card);
     if height > 0 {
         card::draw(cv, &card, r.x0, r.y1 - height, r.w(), today);
     }
-    targets::draw(cv, cfg, target, ladder)
+    cv.items.append(&mut inside.items);
+    count
 }
 
 /// The target's part of `r`, and the settings with the card fields that fit.
@@ -121,7 +124,7 @@ fn share_out(cfg: &Config, mut r: Rect) -> (Rect, Config) {
     (r, card)
 }
 
-fn header(cv: &mut Canvas, cfg: &Config, r: Rect) {
+fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
     let s = &cfg.sheet;
     let name = match s.title.trim() {
         "" => cfg.style.label(),
@@ -136,7 +139,7 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect) {
     }
     .to_uppercase();
     let note = if s.scale_note {
-        let (square, equals) = square_note(cfg);
+        let (square, equals) = square_note(cfg, every);
         let what = match cfg.grid.style {
             GridStyle::None => "",
             _ => "SQ ",

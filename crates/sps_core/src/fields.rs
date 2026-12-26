@@ -551,13 +551,13 @@ fn slider(
         Distance => Some((slide::distance(cfg, id, n?)?, n?)),
         Charge => Some((slide::charge(cfg, id, n?)?, n?)),
         Speed => Some((slide::speed(n?)?, n?)),
-        Count => Some((slide::count(id, n?)?, n?)),
+        Count => Some((slide::count(cfg, id, n?)?, n?)),
         AutoCount => {
             let n = match n? {
                 0 => count.map_or(0, |c| automatic(c, id)),
                 n => n,
             };
-            Some((slide::count(id, n)?, n))
+            Some((slide::count(cfg, id, n)?, n))
         }
         Points(_) | AutoPoints(_) => Some((slide::points(id, n?)?, n?)),
         Measure | AutoMeasure => {
@@ -569,7 +569,10 @@ fn slider(
             let size = Size::deserialize(used).ok();
             let size = size.unwrap_or(Size::nm(count.map_or(0, apart)));
             let most = target.filter(|t| own == Some("size") && t.fits);
-            let most = most.map(|t| t.most);
+            let most = match most {
+                Some(t) => slide::Most::Exactly(t.most),
+                None => slide::Most::Room(count.map_or((0, 0), |c| c.room)),
+            };
             let start = slide::start(cfg, from.unwrap_or(id));
             Some((slide::size(cfg, id, size, start, most)?, size.raw()))
         }
@@ -592,7 +595,7 @@ pub fn slide(cfg: &mut Config, id: &str, to: i64) -> Result<(), String> {
     let spec = find(id).ok_or("Unknown setting")?;
     let all = json_of(cfg);
     // How far it goes can depend on what is on the sheet.
-    let counted = spot_part(id).is_some() || matches!(spec.kind, AutoCount | AutoMeasure);
+    let counted = spot_part(id).is_some() || matches!(spec.kind, AutoCount | AutoMeasure | Measure);
     let count = counted.then(|| count(cfg, cfg.style));
     let known = slider(cfg, &all, (id, spec.kind), count.as_ref());
     let (s, _) = known.ok_or("That has no slider")?;
@@ -1034,9 +1037,12 @@ pub fn summary(cfg: &Config, style: Style, count: &Count) -> String {
 
 /// What one grid square equals: "1 in = 0.955 MOA", or the length of an
 /// angular square: "1 MOA = 1.0472 in".
-pub fn square_note(cfg: &Config) -> (String, String) {
+///
+/// With marks only `every` so many squares, it is about the squares they make.
+pub fn square_note(cfg: &Config, every: i64) -> (String, String) {
     let s = cfg.grid.square;
-    let nm = s.at(cfg.distance);
+    let nm = s.at(cfg.distance) * every;
+    let s = s.with_raw(s.raw() * every);
     let other = if s.is_angle() {
         fmt_length(nm, cfg.units.length)
     } else {
