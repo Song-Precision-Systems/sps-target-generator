@@ -59,9 +59,11 @@ Your printer has the last word, so check it:
 
 The installer needs the internet, since it always gets the newest version. It has no Windows certificate yet, so Windows may show a SmartScreen notice. Individual versions are on the [Releases](https://github.com/Song-Precision-Systems/sps-target-generator/releases) page.
 
-## Building
+## Building from Source
 
-You need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22 or newer, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
+This part is only for developers. To use the app, just [download the installer](https://downloads.songprecisionsystems.com/target-generator).
+
+To build it yourself, you need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22 or newer, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
 
 ```
 npm ci
@@ -105,4 +107,4 @@ Charges and seating depths printed on a sheet are only labels, not load data. Al
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). Copyright (C) 2026 Song Precision Systems. The included fonts are under the [SIL Open Font License](crates/sps_core/assets/fonts/OFL.txt).
+[GPL-3.0-or-later](LICENSE). The included fonts are under the [SIL Open Font License](crates/sps_core/assets/fonts/OFL.txt).
