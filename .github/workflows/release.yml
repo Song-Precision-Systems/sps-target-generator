@@ -39,8 +39,9 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' installer/Cargo.toml | head -1)
           test -n "$version"
-          out=$(gh release view installer --json name --jq .name 2> /dev/null || true)
-          if [ "$out" = "Universal Installer $version" ]; then version=; fi
+          # Its page shows no version. It is kept in a hidden comment.
+          out=$(gh release view installer --json body --jq .body 2> /dev/null || true)
+          case "$out" in *"<!-- $version -->"*) version= ;; esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Installer to publish: ${version:-none}"
 
@@ -121,13 +122,13 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TITLE: Universal Installer ${{ needs.version.outputs.installer }}
+          VERSION: ${{ needs.version.outputs.installer }}
         run: |
           if grep -qaiE 'vcruntime|msvcp' "$FILE"; then echo "It needs the C runtime"; exit 1; fi
           notes="Always installs the newest version of SPS Target Generator."
           gh release view installer > /dev/null 2>&1 ||
             gh release create installer --prerelease --target "$GITHUB_SHA" --title "Universal Installer" --notes "$notes"
           gh release upload installer "$FILE" --clobber
-          # Named last, so a failed upload is tried again. GitHub refuses the edit
+          # Marked last, so a failed upload is tried again. GitHub refuses the edit
           # if the release points at a commit with older workflows than main.
-          gh release edit installer --title "$TITLE" --target "$GITHUB_SHA"
+          gh release edit installer --title "Universal Installer" --notes "$notes <!-- $VERSION -->" --target "$GITHUB_SHA"
