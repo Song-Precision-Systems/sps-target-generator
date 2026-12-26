@@ -615,6 +615,24 @@ fn random(seed: u64) -> Config {
     c
 }
 
+/// Moved so far that its neighbours are off the sheet, a target has their room.
+#[test]
+fn the_last_target_on_the_sheet_has_all_its_room() {
+    let mut c = Config::with_style(Style::DotDrill);
+    c.paper.orientation = Orientation::Landscape;
+    c.grid.extent = GridExtent::Target;
+    c.options.dots.largest = Size::nm(3 * IN);
+    c.options.dots.smallest = Size::nm(3 * IN);
+    (c.layout.rows, c.layout.cols) = (1, 2);
+    c.layout.auto_centre = false;
+    c.layout.offset_x = 3 * IN;
+    let mut own = c.clone();
+    sps_core::fields::set(&mut own, "/layout/custom", "true").unwrap();
+    assert_eq!(own.layout.spots.len(), 1);
+    let svg = |c: &Config| build(c, "").pages[0].to_svg();
+    assert_eq!(svg(&own), svg(&c));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 400,
@@ -652,7 +670,18 @@ fn check_random_by_hand(seed: u64) {
         assert_eq!(c, start, "{name}");
         return;
     }
-    assert_eq!(svg(&c), svg(&start), "{name}");
+    let (mut now, mut before) = (svg(&c), svg(&start));
+    if c.style == Style::LoadDev {
+        // Later sheets of a ladder can have wider labels, and are spaced for
+        // them. Placed by hand, every sheet is like the first.
+        now.truncate(1);
+        before.truncate(1);
+    }
+    // A zeroing dot left out for lack of room can fit where the targets ended up.
+    let short = sps_core::fields::count(&start, start.style).short;
+    if short.as_deref() != Some("The zeroing dot doesn't fit") {
+        assert_eq!(now, before, "{name}");
+    }
     let mut x = seed | 1;
     for _ in 0..12 {
         x ^= x << 13;

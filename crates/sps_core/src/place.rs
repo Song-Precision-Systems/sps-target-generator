@@ -425,20 +425,22 @@ impl<'a> Placer<'a> {
 
     fn cells(&self, at: &[(i64, i64)], x: (Nm, Nm), y: (Nm, Nm), r: Reach) -> Vec<Cell> {
         let (mid, u) = (self.origin(), self.room);
-        at.iter()
+        let mut on: Vec<P> = at
+            .iter()
             .map(|&(i, j)| p(mid.x + i * (x.0 / 2), mid.y + j * (y.0 / 2) + y.1))
-            .filter(|c| u.contains(&r.around(*c)))
+            .collect();
+        on.retain(|c| u.contains(&r.around(*c)));
+        // Those left off the sheet take no room from the ones on it.
+        let one_col = on.iter().all(|c| c.x == on[0].x);
+        let one_row = on.iter().all(|c| c.y == on[0].y);
+        on.into_iter()
             .map(|c| {
                 let half = |pitch: Nm, single: bool| match single {
                     true => Nm::MAX,
                     false => (pitch - GAP) / 2,
                 };
-                let hx = half(x.0, at.iter().all(|a| a.0 == 0))
-                    .min(c.x - u.x0)
-                    .min(u.x1 - c.x);
-                let hy = half(y.0, at.iter().all(|a| a.1 == 0))
-                    .min(c.y - u.y0)
-                    .min(u.y1 - c.y);
+                let hx = half(x.0, one_col).min(c.x - u.x0).min(u.x1 - c.x);
+                let hy = half(y.0, one_row).min(c.y - u.y0).min(u.y1 - c.y);
                 Cell {
                     c,
                     room: Rect::around(c, hx, hy),
