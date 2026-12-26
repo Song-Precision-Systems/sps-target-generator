@@ -233,9 +233,10 @@ fn rings_scale_with_their_bull() {
 fn all_sliders(c: &Config) -> Vec<Field> {
     let n = count(c, c.style);
     let own = (0..c.layout.spots.len().min(3)).flat_map(|i| spot(c, &n, i));
-    sps_core::fields::panels(c, &n)
-        .options
+    let p = sps_core::fields::panels(c, &n);
+    [p.options, p.grid, p.paper, p.sheet, p.card, p.export]
         .into_iter()
+        .flatten()
         .chain(own)
         .filter(|f| f.slide.is_some())
         .collect()
@@ -256,6 +257,16 @@ fn sliders_stop_on_exact_steps() {
                             set(&mut c, "/units/angle", angle).unwrap();
                             c.layout.auto_centre = false;
                             c.options.sight.zero = !hand;
+                            // So that every setting there is shows.
+                            c.tile.on = hand;
+                            c.paper.size = PaperSize::Custom;
+                            c.export.format = Format::Png;
+                            if angle == "mil" {
+                                c.options.load.kind = LadderKind::Seating;
+                                c.options.load.unit = ChargeUnit::G;
+                                let far = if unit == "in" { "m" } else { "ft" };
+                                set(&mut c, "/units/distance", far).unwrap();
+                            }
                             if hand && !style.has_spots() {
                                 continue;
                             }
@@ -306,6 +317,46 @@ fn check_sliders(start: &Config, name: &str) {
             slide(&mut again, &f.id, to).unwrap();
             assert_eq!(again, c, "{name} {}", f.id);
         }
+    }
+}
+
+/// Every number has a slider, except the two that are better typed.
+#[test]
+fn every_number_has_a_slider() {
+    for &style in Style::ALL {
+        for seating in [false, true] {
+            let mut c = Config::with_style(style);
+            c.layout.auto_centre = false;
+            c.options.sight.zero = true;
+            c.tile.on = true;
+            c.paper.size = PaperSize::Custom;
+            if seating {
+                c.options.load.kind = LadderKind::Seating;
+                c.export.format = Format::Png;
+            }
+            let p = sps_core::fields::panels(&c, &count(&c, style));
+            let all = [p.options, p.grid, p.paper, p.sheet, p.card, p.export];
+            for f in all.into_iter().flatten() {
+                let typed = matches!(&*f.id, "/paper/margin" | "/export/copies");
+                let want = f.nudge && !typed;
+                assert_eq!(f.slide.is_some(), want, "{style:?} {}", f.id);
+            }
+        }
+    }
+}
+
+/// A slider starts from what is on the sheet, also when that is automatic.
+#[test]
+fn a_count_slider_starts_at_what_is_drawn() {
+    let c = Config::with_style(Style::AimGrid);
+    let n = count(&c, c.style);
+    for (id, drawn) in [("/layout/rows", n.rows), ("/layout/cols", n.cols)] {
+        let f = all_sliders(&c).into_iter().find(|f| f.id == id).unwrap();
+        assert_eq!((&*f.value, f.slide.unwrap().at), ("Auto", drawn as f64));
+        let mut c = c.clone();
+        slide(&mut c, id, drawn).unwrap();
+        let svg = |c: &Config| build(c, "").pages[0].to_svg();
+        assert_eq!(svg(&c), svg(&Config::with_style(Style::AimGrid)));
     }
 }
 

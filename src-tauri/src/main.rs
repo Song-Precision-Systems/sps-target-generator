@@ -45,6 +45,7 @@ fn main() {
             commands::nudge,
             commands::slide,
             commands::pick_target,
+            commands::convert,
             commands::add_target,
             commands::remove_target,
             commands::reorder,

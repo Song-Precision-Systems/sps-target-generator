@@ -224,3 +224,30 @@ fn the_brand_is_on_every_target() {
         }
     }
 }
+
+/// The title and the distance can each be left out; the name always stays.
+#[test]
+fn the_title_and_distance_can_be_turned_off() {
+    for (title, distance, want) in [
+        (true, true, Some("SIGHT-IN GRID, 100 YD")),
+        (true, false, Some("SIGHT-IN GRID")),
+        (false, true, Some("100 YD")),
+        (false, false, None),
+    ] {
+        let mut c = Config::with_style(Style::SightIn);
+        (c.sheet.show_title, c.sheet.show_distance) = (title, distance);
+        c.sheet.scale_note = false;
+        c.sheet.footer_note = String::new();
+        let s = &sheet::build(&c, "").pages[0];
+        let words: Vec<_> = s
+            .role(Role::Header)
+            .into_iter()
+            .filter_map(|i| match &i.shape {
+                Shape::Text { text, .. } => Some(&**text),
+                _ => None,
+            })
+            .collect();
+        let all: Vec<_> = std::iter::once(page::NAME).chain(want).collect();
+        assert_eq!(words, all);
+    }
+}

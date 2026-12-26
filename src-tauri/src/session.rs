@@ -3,6 +3,7 @@
 use crate::store;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sps_core::convert::{self, Conversion};
 use sps_core::fields::{self, Field};
 use sps_core::hand::{self, Hand};
 use sps_core::help;
@@ -10,7 +11,7 @@ use sps_core::model::{Config, Export, FieldId, Style, Units};
 use sps_core::scene::Rect;
 use sps_core::sheet::{self, Shown};
 use sps_core::targets::Count;
-use sps_core::units::{fmt_distance, AngleUnit, IN, YD};
+use sps_core::units::{fmt_distance, AngleUnit, Size, IN, YD};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -21,6 +22,8 @@ pub struct AppSettings {
     pub auto_check: bool,
     /// `stable` or `beta`.
     pub channel: String,
+    /// Along the edges of the preview.
+    pub rulers: bool,
 }
 
 impl Default for AppSettings {
@@ -28,6 +31,7 @@ impl Default for AppSettings {
         Self {
             auto_check: true,
             channel: "stable".into(),
+            rulers: true,
         }
     }
 }
@@ -102,6 +106,8 @@ pub struct Session {
     page: usize,
     /// Which target placed by hand the panel shows.
     spot: usize,
+    /// The size in the converter, or None for the one it starts with.
+    convert: Option<Size>,
     undo: Vec<Config>,
     redo: Vec<Config>,
     last: Option<(Step, Instant)>,
@@ -171,6 +177,8 @@ pub struct View {
     /// What each of those covers on this page, in inches, or null if it is not
     /// drawn.
     covers: Vec<Option<[f64; 4]>>,
+    /// The size in the converter, and the same in every unit.
+    converter: (String, Vec<Conversion>),
     /// Quick choices for a grid square of a round angle.
     angle_squares: Vec<&'static str>,
     can_undo: bool,
@@ -376,6 +384,16 @@ impl Session {
         self.spot = n;
     }
 
+    fn converting(&self) -> Size {
+        self.convert.unwrap_or(Size::angle(1000, AngleUnit::Moa))
+    }
+
+    /// Show `text` in every unit. It is not part of the target.
+    pub fn convert(&mut self, text: &str) -> Result<(), String> {
+        self.convert = Some(convert::read(text, self.converting(), &self.config)?);
+        Ok(())
+    }
+
     /// Another target like the picked one, which is then picked.
     pub fn add_target(&mut self) -> Result<(), String> {
         let like = self.spot;
@@ -409,6 +427,7 @@ impl Session {
     pub fn set_app(&mut self, key: &str, value: &str) -> Result<(), String> {
         match (key, value) {
             ("auto_check", "true" | "false") => self.app.auto_check = value == "true",
+            ("rulers", "true" | "false") => self.app.rulers = value == "true",
             ("channel", "stable" | "beta") => self.app.channel = value.into(),
             _ => return Err("Unknown setting".into()),
         }
@@ -596,6 +615,7 @@ impl Session {
         self.summaries = Some((key, others));
         let panels = fields::panels(c, &shown.count);
         let hand = hand::panel(c, &shown.count, self.spot);
+        let size = self.converting();
         View {
             version: env!("CARGO_PKG_VERSION"),
             style: c.style.key(),
@@ -636,6 +656,7 @@ impl Session {
             short,
             hand,
             covers,
+            converter: (size.format(c.units.length), convert::rows(size, c)),
             angle_squares: match c.units.angle {
                 AngleUnit::Moa => vec!["0.5 MOA", "1 MOA"],
                 AngleUnit::Mil => vec!["0.1 MIL", "0.2 MIL"],
@@ -786,6 +807,52 @@ mod tests {
         assert_eq!(s.config, start);
     }
 
+    /// A short distance or a small sheet makes other settings smaller, so
+    /// dragging through one must bring them all back.
+    #[test]
+    fn a_drag_out_and_back_changes_nothing() {
+        for (id, typed) in [
+            ("/distance", "2000 yd"),
+            ("/paper/width", "30 in"),
+            ("/grid/divisions", "18"),
+            ("/layout/rows", "40"),
+            ("/card/notes_height", "5 in"),
+        ] {
+            let mut s = Session::default();
+            set(&mut s, Step::Alone, "/paper/size", "custom").unwrap();
+            set(&mut s, Step::Alone, "/paper/height", "11 in").unwrap();
+            set(&mut s, Step::Alone, "/paper/margin", "1 in").unwrap();
+            set(&mut s, Step::Alone, id, typed).unwrap();
+            let start = s.config.clone();
+            let v = s.view();
+            let mut all = v.options.iter().chain(&v.grid).chain(&v.paper);
+            let known = all.find(|f| f.id == id);
+            let f = known.or_else(|| v.card.iter().find(|f| f.id == id));
+            let at = f.unwrap().slide.unwrap();
+            for to in [at.max - 1, at.min, at.max] {
+                s.change(Step::Typing(7), |c| fields::slide(c, id, to))
+                    .unwrap();
+            }
+            assert_eq!(s.config, start, "{id}");
+        }
+    }
+
+    #[test]
+    fn the_converter_follows_the_distance_and_is_no_change() {
+        let mut s = Session::default();
+        assert_eq!(s.view().converter.0, "1 MOA");
+        s.convert("2 in").unwrap();
+        assert!(s.convert("2 yikes").is_err());
+        let v = s.view();
+        assert_eq!(
+            (&*v.converter.0, &*v.converter.1[2].value),
+            ("2 in", "1.91")
+        );
+        assert!(!v.can_undo && !s.changed);
+        set(&mut s, Step::Alone, "/distance", "200 yd").unwrap();
+        assert_eq!(s.view().converter.1[2].value, "0.955");
+    }
+
     #[test]
     fn picked_targets_can_be_added_and_removed() {
         let mut s = Session::default();
@@ -857,6 +924,8 @@ mod tests {
         }
         s.set_app("channel", "beta").unwrap();
         s.set_app("auto_check", "false").unwrap();
+        s.set_app("rulers", "false").unwrap();
+        assert!(!s.view().app.rulers);
         let before = s.config.clone();
         s.reset().unwrap();
         assert_eq!(s.config, fresh);

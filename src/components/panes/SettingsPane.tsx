@@ -7,6 +7,7 @@ import { Button, Info, Section, Segmented, Switch } from "../ui";
 export function SettingsPane() {
   const { view, act, checkUpdate, showPane } = useApp();
   const id = useId();
+  const rulers = useId();
   const [asking, setAsking] = useState(false);
   const reset = async () => {
     setAsking(false);
@@ -18,6 +19,20 @@ export function SettingsPane() {
         {view.export.map((f) => (
           <FieldRow key={f.id} field={f} />
         ))}
+      </Section>
+      <Section title="Preview">
+        <Row
+          label="Rulers"
+          help="Shows rulers along the edges of the sheet on screen. They never print."
+          htmlFor={rulers}
+        >
+          <Switch
+            id={rulers}
+            label="Rulers"
+            on={view.app.rulers}
+            onChange={(on) => void act("app_setting", { key: "rulers", value: String(on) })}
+          />
+        </Row>
       </Section>
       <Section title="Updates">
         <Row label="Check Automatically" help="Looks for a new version when the app starts." htmlFor={id}>

@@ -3,9 +3,9 @@
 //! A slider counts whole steps, and only the core knows what a step is, so
 //! wherever it stops is an exact round size and never a pixel's worth of one.
 
-use crate::model::{Config, Style};
+use crate::model::{ChargeUnit, Config, Style};
 use crate::targets::Target;
-use crate::units::{scaled, AngleUnit, LengthUnit, Nm, Size, CM, IN, MM};
+use crate::units::{scaled, AngleUnit, DistanceUnit, LengthUnit, Nm, Size, CM, IN, MM, YD};
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -65,6 +65,11 @@ impl Slider {
         (s.min < s.max).then_some(s)
     }
 
+    /// Every step from `lo` to `hi`, or as far as `now` if that is more.
+    fn up_to(lo: i64, hi: i64, now: i64, step: i64) -> Option<Self> {
+        Self::between(lo, hi.max(now), step, 1)
+    }
+
     /// The exact value `k` steps along.
     pub fn value(&self, k: i64) -> i64 {
         scaled(k.clamp(self.min, self.max), self.unit, self.div)
@@ -107,8 +112,7 @@ pub fn size(cfg: &Config, id: &str, now: Size, start: Size, most: Option<Nm>) ->
         }
     };
     let steps = |v: i64| div_up(v.into(), step.into()) * step;
-    let hi = steps(4 * start).max(steps(now.raw()));
-    let hi = most.map_or(hi, |m| hi.min(in_unit(m.max(0))));
+    let (hi, now) = (steps(4 * start), steps(now.raw()));
     let lo = if may_be_zero(id) {
         0
     } else {
@@ -116,7 +120,10 @@ pub fn size(cfg: &Config, id: &str, now: Size, start: Size, most: Option<Nm>) ->
         let least = if id == "/options/box/size" { CM } else { MM };
         in_unit(least).max(step)
     };
-    Slider::between(lo, hi, step, 1)
+    match most {
+        Some(m) => Slider::between(lo, hi.max(now).min(in_unit(m.max(0))), step, 1),
+        None => Slider::up_to(lo, hi, now, step),
+    }
 }
 
 /// Sizes where 0 leaves something off.
@@ -136,14 +143,73 @@ fn may_be_zero(id: &str) -> bool {
 pub fn points(id: &str, now: i64) -> Option<Slider> {
     let (lo, hi, step) = match id {
         "/layout/text_size" => (4_000, 36_000, 500),
+        // Grid lines are the thinnest on the sheet.
+        _ if id.starts_with("/grid/") => (50, 3_000, 50),
         _ => (250, 8_000, 250),
     };
-    Slider::between(lo, hi.max(now), step, 1)
+    Slider::up_to(lo, hi, now, step)
 }
 
-/// A length either side of nothing, or from nothing up.
-pub fn length(cfg: &Config, id: &str) -> Option<Slider> {
+/// How many of something.
+pub fn count(id: &str, now: i64) -> Option<Slider> {
+    let (lo, hi, step) = match id {
+        "/grid/divisions" | "/grid/major_every" | "/options/load/rings" => (1, 10, 1),
+        "/options/load/shots" => (0, 10, 1),
+        "/options/bull/rings" => (1, 12, 1),
+        "/options/tall/label_every" | "/options/ladder/label_every" => (1, 20, 1),
+        "/options/steel/sims" | "/options/rack/sims" => (1, 8, 1),
+        "/layout/rows" | "/layout/cols" | "/options/rack/per_row" => (1, 12, 1),
+        "/options/bull/count" => (1, 30, 1),
+        // The far left is automatic: the sheet has no one number to start from.
+        "/options/steel/per_row" => (0, 12, 1),
+        "/options/tall/range" | "/options/ladder/range" => (0, 60, 1),
+        "/export/dpi" => (100, 1_200, 50),
+        "/export/ladder_pages" => (1, 10, 1),
+        _ => return None,
+    };
+    Slider::up_to(lo, hi, now, step)
+}
+
+/// How far away something is.
+pub fn distance(cfg: &Config, id: &str, now: Nm) -> Option<Slider> {
+    let unit = cfg.units.distance;
+    let (yard, step) = match unit {
+        DistanceUnit::Ft => (3 * unit.nm(), 10 * unit.nm()),
+        _ => (unit.nm(), 5 * unit.nm()),
+    };
+    let (lo, hi) = match id {
+        "/distance" => (step, 1_000 * yard),
+        "/options/sight/zero_distance" => (10 * YD, 500 * YD),
+        "/options/steel/sim_start" | "/options/rack/sim_start" => (step, 1_500 * yard),
+        "/options/steel/sim_step" | "/options/rack/sim_step" => (0, 500 * yard),
+        _ => return None,
+    };
+    Slider::up_to(lo, hi, now, step)
+}
+
+/// Powder, in thousandths of a grain or gram.
+pub fn charge(cfg: &Config, id: &str, now: i64) -> Option<Slider> {
+    let (hi, step) = match (id, cfg.options.load.unit) {
+        ("/options/load/charge_start", ChargeUnit::Gr) => (100_000, 500),
+        ("/options/load/charge_start", ChargeUnit::G) => (7_000, 50),
+        (_, ChargeUnit::Gr) => (3_000, 100),
+        (_, ChargeUnit::G) => (200, 10),
+    };
+    Slider::up_to(0, hi, now, step)
+}
+
+/// Feet per second.
+pub fn speed(now: i64) -> Option<Slider> {
+    Slider::up_to(300, 5_000, now, 50)
+}
+
+/// A length on the paper, or one either side of nothing.
+pub fn length(cfg: &Config, id: &str, now: Nm) -> Option<Slider> {
     let step = length_step(IN, cfg.units.length);
+    let pick = |inch: Nm, metric: Nm| match cfg.units.length {
+        LengthUnit::In => inch,
+        _ => metric,
+    };
     let (w, h) = match cfg.tile.on {
         true => (cfg.tile.width, cfg.tile.height),
         false => cfg.paper.dims(),
@@ -153,6 +219,19 @@ pub fn length(cfg: &Config, id: &str) -> Option<Slider> {
         "/layout/offset_x" => Slider::between(-half(w), half(w), step, 1),
         "/layout/offset_y" => Slider::between(-half(h), half(h), step, 1),
         "/options/sight/scope_height" => Slider::between(0, 6 * IN, step, 1),
+        "/options/load/seat_start" => Slider::up_to(0, 4 * IN, now, pick(IN / 100, MM / 5)),
+        // Deeper or longer, just as far either way.
+        "/options/load/seat_step" => {
+            let far = pick(IN / 20, MM);
+            Slider::up_to(-far, far, now, pick(IN / 1000, MM / 50))
+        }
+        "/paper/width" | "/paper/height" => {
+            Slider::up_to(3 * IN, 24 * IN, now, pick(IN / 4, 5 * MM))
+        }
+        "/tile/width" | "/tile/height" => Slider::up_to(3 * IN, 48 * IN, now, pick(IN / 2, CM)),
+        "/tile/overlap" => Slider::between(0, IN, step, 1),
+        "/card/row_height" => Slider::up_to(IN / 5, IN, now, step),
+        "/card/notes_height" => Slider::up_to(IN / 5, 3 * IN, now, step),
         _ => None,
     }
 }

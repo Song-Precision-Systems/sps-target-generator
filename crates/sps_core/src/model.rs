@@ -548,6 +548,7 @@ impl Card {
 pub struct Sheet {
     /// Blank = the target's own name.
     pub title: String,
+    pub show_title: bool,
     pub show_distance: bool,
     pub scale_note: bool,
     pub scale_bars: bool,
@@ -560,6 +561,7 @@ impl Default for Sheet {
     fn default() -> Self {
         Self {
             title: String::new(),
+            show_title: true,
             show_distance: true,
             scale_note: true,
             scale_bars: true,

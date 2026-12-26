@@ -85,6 +85,11 @@ pub fn pick_target(s: Shared, target: usize) -> Reply<View> {
 }
 
 #[tauri::command]
+pub fn convert(s: Shared, text: String) -> Reply<View> {
+    then(&s, |s| s.convert(&text))
+}
+
+#[tauri::command]
 pub fn add_target(s: Shared) -> Reply<View> {
     then(&s, |s| s.add_target())
 }

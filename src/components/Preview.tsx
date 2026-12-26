@@ -391,25 +391,27 @@ export function Preview() {
   const paper = useRef<HTMLDivElement>(null);
   const [w, h] = view.paper_size;
   const [left, top, right, bottom] = view.grid_box;
+  /** Room for the rulers, if they are on. */
+  const ruler = view.app.rulers ? RULER : 0;
   const scale = ppi * zoom.value;
   // Redrawn in steps while zooming, not on every frame.
   const step = 2 ** (Math.floor(Math.log2((scale * density) / 1000) * 4) / 4);
   // Whole, even pixels: the sheet's edges and its middle are sharp.
   const [pw, ph] = [w, h].map((v) => Math.max(2, Math.round((v * scale) / 2) * 2)) as [number, number];
   const [x, y] = [
-    Math.max(EDGE + RULER, Math.floor((room[0] - pw + RULER) / 2)),
-    Math.max(EDGE + RULER, Math.floor((room[1] - ph + RULER) / 2)),
+    Math.max(EDGE + ruler, Math.floor((room[0] - pw + ruler) / 2)),
+    Math.max(EDGE + ruler, Math.floor((room[1] - ph + ruler) / 2)),
   ];
 
   const fitValue = useCallback(() => {
     const el = area.current;
     if (!el) return 1;
-    const free = 2 * EDGE + RULER;
+    const free = 2 * EDGE + ruler;
     // Measured without scroll bars, which a fitted sheet doesn't have.
     return clampZoom(
       Math.min((el.offsetWidth - free) / (w * ppi), (el.offsetHeight - free) / (h * ppi)),
     );
-  }, [w, h, ppi]);
+  }, [w, h, ppi, ruler]);
 
   /** Until the user zooms, the whole sheet stays in view. */
   const fitted = useRef(true);
@@ -603,8 +605,12 @@ export function Preview() {
             {view.hand && view.hand.total > 0 && (
               <Picked box={view.covers[view.hand.picked] ?? null} w={w} h={h} />
             )}
-            <Ruler length={w} size={pw} unit={view.length_unit} from={left} to={right} />
-            <Ruler down length={h} size={ph} unit={view.length_unit} from={top} to={bottom} />
+            {ruler > 0 && (
+              <>
+                <Ruler length={w} size={pw} unit={view.length_unit} from={left} to={right} />
+                <Ruler down length={h} size={ph} unit={view.length_unit} from={top} to={bottom} />
+              </>
+            )}
           </div>
         </div>
       </div>

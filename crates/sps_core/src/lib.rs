@@ -2,6 +2,7 @@
 
 pub mod calibration;
 pub mod card;
+pub mod convert;
 pub mod fields;
 pub mod grid;
 pub mod hand;

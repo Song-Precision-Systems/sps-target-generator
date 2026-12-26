@@ -180,7 +180,8 @@ pub fn field(id: &str) -> &'static str {
         "/options/steel/labels" | "/options/rack/labels" => "Prints the imitated distance under each row.",
 
         "/sheet/title" => "Name at the top of the sheet. Auto uses the target's name.",
-        "/sheet/show_distance" => "Adds the distance after the title.",
+        "/sheet/show_title" => "Prints the title at the top of the sheet.",
+        "/sheet/show_distance" => "Prints your distance at the top of the sheet.",
         "/sheet/scale_note" => "Prints what one grid square equals at your distance.",
         "/sheet/scale_bars" => "Prints 1 in and 25 mm bars. Measure them to check that the sheet printed at the right size.",
         "/sheet/footer_note" => "Text at the bottom of the sheet.",

@@ -67,12 +67,14 @@ export interface View {
   hand: { custom: Field; picked: number; total: number; fields: Field[] } | null;
   /** Left, top, right and bottom of each of those on this sheet, in inches. */
   covers: ([number, number, number, number] | null)[];
+  /** The size in the converter, and the same in every unit. */
+  converter: [string, { label: string; value: string; help: string }[]];
   angle_squares: string[];
   can_undo: boolean;
   can_redo: boolean;
   presets: string[];
   built_in: string[];
-  app: { auto_check: boolean; channel: "stable" | "beta" };
+  app: { auto_check: boolean; channel: "stable" | "beta"; rulers: boolean };
   notice: string | null;
 }
 
@@ -91,6 +93,7 @@ export interface Changes {
   /** `visit` is one drag, which undoes as one step. */
   slide: { id: string; to: number; visit: number };
   pick_target: { target: number };
+  convert: { text: string };
   add_target: undefined;
   remove_target: undefined;
   reorder: { from: string; to: string };

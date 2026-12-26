@@ -123,14 +123,18 @@ fn share_out(cfg: &Config, mut r: Rect) -> (Rect, Config) {
 
 fn header(cv: &mut Canvas, cfg: &Config, r: Rect) {
     let s = &cfg.sheet;
-    let mut title = match s.title.trim() {
-        "" => cfg.style.label().to_uppercase(),
-        t => t.to_uppercase(),
+    let name = match s.title.trim() {
+        "" => cfg.style.label(),
+        t => t,
     };
-    if s.show_distance {
-        let d = fmt_distance(cfg.distance, cfg.units.distance).to_uppercase();
-        title = format!("{title}, {d}");
+    let distance = fmt_distance(cfg.distance, cfg.units.distance);
+    let title = match (s.show_title, s.show_distance) {
+        (true, true) => format!("{name}, {distance}"),
+        (true, false) => name.into(),
+        (false, true) => distance,
+        (false, false) => String::new(),
     }
+    .to_uppercase();
     let note = if s.scale_note {
         let (square, equals) = square_note(cfg);
         let what = match cfg.grid.style {

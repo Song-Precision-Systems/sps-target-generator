@@ -88,7 +88,7 @@ pub struct Field {
     pub more: bool,
     /// What it does, for the info icon.
     pub help: &'static str,
-    /// Sizes and positions have a slider too.
+    /// Most numbers have a slider too.
     pub slide: Option<Slide>,
 }
 
@@ -421,6 +421,7 @@ fn style_specs(style: Style) -> &'static [Spec] {
 }
 
 const SHEET: &[Spec] = &[
+    f("/sheet/show_title", "Show Title", Toggle),
     f("/sheet/title", "Title", Text),
     f("/sheet/show_distance", "Show Distance", Toggle),
     f("/sheet/scale_note", "Scale Note", Toggle),
@@ -543,9 +544,20 @@ fn slider(
         Length => {
             let s = match (target, own) {
                 (Some(t), Some(part)) => slide::place(cfg, t, part == "x")?,
-                _ => slide::length(cfg, id)?,
+                _ => slide::length(cfg, id, n?)?,
             };
             Some((s, n?))
+        }
+        Distance => Some((slide::distance(cfg, id, n?)?, n?)),
+        Charge => Some((slide::charge(cfg, id, n?)?, n?)),
+        Speed => Some((slide::speed(n?)?, n?)),
+        Count => Some((slide::count(id, n?)?, n?)),
+        AutoCount => {
+            let n = match n? {
+                0 => count.map_or(0, |c| automatic(c, id)),
+                n => n,
+            };
+            Some((slide::count(id, n)?, n))
         }
         Points(_) | AutoPoints(_) => Some((slide::points(id, n?)?, n?)),
         Measure | AutoMeasure => {
@@ -565,7 +577,7 @@ fn slider(
     }
 }
 
-/// Give every size and position in `fields` its slider.
+/// Give every setting in `fields` that has a slider its own.
 fn with_sliders(cfg: &Config, all: &Value, mut fields: Vec<Field>, count: &Count) -> Vec<Field> {
     for f in &mut fields {
         let Some(spec) = find(&f.id) else { continue };
@@ -579,7 +591,9 @@ fn with_sliders(cfg: &Config, all: &Value, mut fields: Vec<Field>, count: &Count
 pub fn slide(cfg: &mut Config, id: &str, to: i64) -> Result<(), String> {
     let spec = find(id).ok_or("Unknown setting")?;
     let all = json_of(cfg);
-    let count = spot_part(id).map(|_| count(cfg, cfg.style));
+    // How far it goes can depend on what is on the sheet.
+    let counted = spot_part(id).is_some() || matches!(spec.kind, AutoCount | AutoMeasure);
+    let count = counted.then(|| count(cfg, cfg.style));
     let known = slider(cfg, &all, (id, spec.kind), count.as_ref());
     let (s, _) = known.ok_or("That has no slider")?;
     let raw = s.value(to);
@@ -637,14 +651,15 @@ pub struct Panels {
 /// on the sheet.
 pub fn panels(cfg: &Config, count: &Count) -> Panels {
     let all = &json_of(cfg);
+    let slid = |fields| with_sliders(cfg, all, fields, count);
     Panels {
         units: fields(cfg, all, UNITS),
-        grid: fields(cfg, all, GRID),
-        paper: paper_from(cfg, all),
-        options: with_sliders(cfg, all, options_from(cfg, all), count),
-        sheet: sheet_from(cfg, all),
-        card: fields(cfg, all, CARD),
-        export: export_from(cfg, all),
+        grid: slid(fields(cfg, all, GRID)),
+        paper: slid(paper_from(cfg, all)),
+        options: slid(options_from(cfg, all)),
+        sheet: slid(sheet_from(cfg, all)),
+        card: slid(fields(cfg, all, CARD)),
+        export: slid(export_from(cfg, all)),
     }
 }
 
@@ -883,9 +898,8 @@ fn stepped(v: i64, step: i64, steps: i64) -> i64 {
     base.saturating_add(step.saturating_mul(steps))
 }
 
-/// The number of targets an automatic setting comes to on this sheet.
-fn automatic(cfg: &Config, id: &str) -> i64 {
-    let count = count(cfg, cfg.style);
+/// The number of targets an automatic setting comes to on the sheet.
+fn automatic(count: &Count, id: &str) -> i64 {
     match id {
         "/layout/rows" => count.rows,
         "/layout/cols" | "/options/rack/per_row" => count.cols,
@@ -930,7 +944,7 @@ pub fn nudge(cfg: &mut Config, id: &str, steps: i64) -> Result<(), String> {
         }
         Length => json!(stepped(n, length_step(n, cfg.units.length), steps)),
         Distance => json!(stepped(n, 10 * cfg.units.distance.nm(), steps)),
-        AutoCount => match automatic(cfg, id) {
+        AutoCount => match automatic(&count(cfg, cfg.style), id) {
             0 => json!(n + steps),
             // From the number on the sheet, and never past 1 to automatic.
             shown => json!((if n > 0 { n } else { shown } + steps).max(1)),

@@ -26,6 +26,7 @@ function useMenus(): [string, Entry[]][] {
   const { view, act, loadPreset, showPane, busy, exportSheet, print, checkUpdate } = useApp();
   const zoom = useZoomMoves();
   const { can_undo, can_redo, built_in, presets } = view;
+  const { rulers } = view.app;
   const make = (): [string, Entry[]][] => [
     [
       "File",
@@ -64,6 +65,11 @@ function useMenus(): [string, Entry[]][] {
         { name: "Zoom Out", keys: "Ctrl+-", go: () => zoom.by(0.8) },
         { name: "Actual Size", keys: "Ctrl+1", go: () => zoom.to(1) },
         { name: "Fit Sheet", keys: "Ctrl+0", go: zoom.fit },
+        "-",
+        {
+          name: rulers ? "Hide Rulers" : "Show Rulers",
+          go: () => void act("app_setting", { key: "rulers", value: String(!rulers) }),
+        },
       ],
     ],
     [
@@ -92,7 +98,7 @@ function useMenus(): [string, Entry[]][] {
   // Only made again when something in it is different.
   return useMemo(make, [
     act, loadPreset, showPane, busy, exportSheet, print, checkUpdate, zoom, can_undo, can_redo,
-    built_in, presets,
+    built_in, presets, rulers,
   ]);
 }
 
