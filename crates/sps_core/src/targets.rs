@@ -668,16 +668,28 @@ impl<'a> Draw<'a> {
         })
     }
 
-    /// A solid dot with a white edge, so it shows on lines and solid shapes. The
-    /// edge is left off where it would cut into the aim point's own dot.
-    fn zero_dot(&mut self, aim: P, low: Nm) {
+    /// How far straight up or down a solid aim point is black, if it is solid.
+    fn solid_reach(&self) -> Option<Nm> {
         let a = &self.cfg.aim;
+        let (half, line) = (self.at(a.size) / 2, self.aim_stroke());
+        match a.shape {
+            AimShape::Dot => Some(half.max(self.at(a.dot) / 2)),
+            AimShape::None | AimShape::Cross => None,
+            _ if !a.filled => None,
+            // The outline comes to a point, root two times as far out.
+            AimShape::Diamond => Some(half + scaled(line, 1_414_214, 1_000_000)),
+            AimShape::Square | AimShape::Ring => Some(half + line),
+        }
+    }
+
+    /// A solid dot that the grid lines run right up to. It has a white edge only
+    /// where it overlaps a solid aim point, or the two would look like one shape.
+    fn zero_dot(&mut self, aim: P, low: Nm) {
         let (c, r) = (
             p(aim.x, aim.y + low),
             self.at(self.cfg.options.sight.zero_dot) / 2,
         );
-        let solid = a.filled || a.shape == AimShape::Dot;
-        if solid || low.abs() >= r + CLEAR + self.at(a.dot) / 2 {
+        if self.solid_reach().is_some_and(|s| low.abs() < s + r) {
             let ink = std::mem::replace(&mut self.cv.ink, WHITE.into());
             self.cv.disc(Role::Knockout, c, r + CLEAR);
             self.cv.ink = ink;

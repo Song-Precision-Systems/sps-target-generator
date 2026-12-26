@@ -1357,6 +1357,35 @@ fn zeroing_dots_are_exact_and_clear() {
     assert!(seen > 100, "{seen}");
 }
 
+/// Grid lines run right up to the zeroing dot. Only a dot on top of a solid aim
+/// point gets a white edge.
+#[test]
+fn only_a_dot_on_a_solid_aim_point_has_a_white_edge() {
+    let edges = |shape: AimShape, filled: bool, distance: Nm| {
+        let mut c = Config::with_style(Style::SightIn);
+        c.options.sight.zero = true;
+        c.distance = distance;
+        (c.aim.shape, c.aim.filled) = (shape, filled);
+        c.clean();
+        let s = &build(&c, "").pages[0];
+        let dots = s.role(Role::ZeroDot);
+        assert!(!dots.is_empty(), "{shape:?} {distance}");
+        let round = |i: &&&Item| matches!(i.shape, Shape::Circle(..));
+        let white = s.role(Role::Knockout).iter().filter(round).count();
+        assert!(white == 0 || white == dots.len());
+        white > 0
+    };
+    use AimShape::*;
+    // At 50 yd the dot is inside the 1 in aim point; at 10 yd it is well below.
+    for shape in [Diamond, Square, Ring, Dot, Cross, None] {
+        for filled in [false, true] {
+            let solid = shape == Dot || (filled && !matches!(shape, Cross | None));
+            assert_eq!(edges(shape, filled, 50 * YD), solid, "{shape:?} {filled}");
+            assert!(!edges(shape, filled, 10 * YD), "{shape:?} {filled}");
+        }
+    }
+}
+
 #[test]
 fn the_zeroing_dot_says_why_it_is_missing() {
     let said = |distance: Nm| {
