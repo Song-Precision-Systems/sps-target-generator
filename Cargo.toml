@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sps_core", "crates/sps_export", "crates/sps_cli", "src-tauri"]
+members = ["crates/sps_core", "crates/sps_export", "crates/sps_cli", "src-tauri", "installer"]
 default-members = ["crates/sps_core", "crates/sps_export", "crates/sps_cli"]
 
 [workspace.package]

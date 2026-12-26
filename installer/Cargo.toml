@@ -1,0 +1,36 @@
+[package]
+name = "sps_installer"
+description = "Downloads and runs the newest SPS Target Generator setup"
+# Its own number. It fetches whatever is newest, so it only changes if this does.
+version = "1.0.0"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "SPS-Target-Generator-Setup"
+path = "src/main.rs"
+# Everything worth testing is in the library.
+test = false
+
+[build-dependencies]
+embed-resource = "3"
+
+[target.'cfg(windows)'.dependencies]
+base64 = "0.22"
+minisign-verify = "0.3"
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Networking_WinHttp",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_Controls",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]

@@ -3651,6 +3651,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sps_installer"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "embed-resource",
+ "minisign-verify",
+ "serde_json",
+ "windows",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
