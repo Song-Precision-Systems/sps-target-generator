@@ -251,3 +251,57 @@ fn the_title_and_distance_can_be_turned_off() {
         assert_eq!(words, all);
     }
 }
+
+/// The title and distance sit on the sheet's centre line, to the nanometre,
+/// or halfway between the name and the scale note where those are in the way.
+#[test]
+fn the_title_is_centred() {
+    let mut on_centre = 0;
+    for &style in Style::ALL {
+        for &size in PaperSize::ALL {
+            for margin in [0, IN / 4, IN / 2] {
+                // 4 is a long title of the user's own.
+                for shown in 1..5 {
+                    for note in [false, true] {
+                        let mut c = Config::with_style(style);
+                        c.paper.size = size;
+                        c.paper.margin = margin;
+                        c.sheet.show_title = shown != 2;
+                        c.sheet.show_distance = shown != 1;
+                        if shown == 4 {
+                            c.sheet.title = "Zero check, cold barrel".into();
+                        }
+                        c.sheet.scale_note = note;
+                        c.sheet.footer_note = String::new();
+                        let s = &sheet::build(&c, "").pages[0];
+                        let words: Vec<Rect> = s
+                            .role(Role::Header)
+                            .into_iter()
+                            .filter(|i| matches!(i.shape, Shape::Text { .. }))
+                            .map(|i| i.bounds())
+                            .collect();
+                        let name = format!("{style:?} {size:?} {margin} {shown} {note}");
+                        // On small paper a long title leaves no room for the note.
+                        assert!(words.len() == 3 || !note || shown == 4, "{name}");
+                        let title = words[words.len() - 1];
+                        let end = match words.len() {
+                            3 => words[1].x0,
+                            _ => c.paper.dims().0 - margin,
+                        };
+                        let (left, right) = (title.x0 - words[0].x1, end - title.x1);
+                        assert!(left >= IN / 8 && right >= 0, "{name}: {left} {right}");
+                        let off = (title.x0 + title.x1 - c.paper.dims().0).abs();
+                        if off <= 1 {
+                            on_centre += 1;
+                        } else {
+                            assert!((left - right).abs() <= 2, "{name}: {left} {right}");
+                        }
+                        // Every target's own title has room in the middle.
+                        assert!(off <= 1 || shown == 4, "{name}: {off}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(on_centre > 500, "{on_centre}");
+}

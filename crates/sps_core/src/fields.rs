@@ -422,8 +422,8 @@ fn style_specs(style: Style) -> &'static [Spec] {
 
 const SHEET: &[Spec] = &[
     f("/sheet/show_title", "Show Title", Toggle),
-    f("/sheet/title", "Title", Text),
     f("/sheet/show_distance", "Show Distance", Toggle),
+    f("/sheet/title", "Title", Text),
     f("/sheet/scale_note", "Scale Note", Toggle),
     f("/sheet/scale_bars", "Scale Bars", Toggle),
     f("/sheet/footer_note", "Footer", Text),
