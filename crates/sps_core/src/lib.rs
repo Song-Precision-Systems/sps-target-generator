@@ -9,6 +9,7 @@ pub mod hand;
 pub mod help;
 pub mod model;
 pub mod page;
+pub mod parts;
 pub mod place;
 pub mod scene;
 pub mod sheet;

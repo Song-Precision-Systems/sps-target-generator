@@ -89,6 +89,14 @@ pub fn convert(s: Shared, text: String) -> Reply<View> {
     then(&s, |s| s.convert(&text))
 }
 
+/// Squares that fill the width of the grid `across` times.
+#[tauri::command]
+pub fn fit_grid(s: Shared, across: i64) -> Reply<View> {
+    then(&s, |s| {
+        s.change(Step::Alone, |c| fields::fit_grid(c, across))
+    })
+}
+
 #[tauri::command]
 pub fn add_target(s: Shared) -> Reply<View> {
     then(&s, |s| s.add_target())

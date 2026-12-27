@@ -2,10 +2,10 @@
 //! centre line is always a grid line and the part-squares at opposite edges
 //! are equal.
 
-use crate::model::{Config, GridStyle};
+use crate::model::{Config, GridEdge, GridExtent, GridStyle};
 use crate::place::wt;
 use crate::scene::{p, Canvas, Rect, Role};
-use crate::units::{scaled, Nm, IN, MM};
+use crate::units::{scaled, Nm, Size, IN, MM};
 
 /// Divisions closer than this would print as solid grey, so they are left out.
 const FINEST: Nm = MM / 4;
@@ -20,15 +20,101 @@ enum Kind {
     Major,
 }
 
+/// The parts each square is drawn in: one if the lines would be too close.
+pub fn divisions(cfg: &Config) -> i64 {
+    let square = cfg.grid.square.at(cfg.distance);
+    match square / cfg.grid.divisions >= FINEST {
+        true => cfg.grid.divisions,
+        false => 1,
+    }
+}
+
+/// Whether the grid is one that ends on a line at its edges.
+pub fn is_fitted(cfg: &Config) -> bool {
+    let g = &cfg.grid;
+    g.edge != GridEdge::Cut && g.extent == GridExtent::Sheet && g.style != GridStyle::None
+}
+
+/// The most of `half` that ends on a line of the grid. A square too large for
+/// that ends on a division, and one too large even for that is cut off.
+fn whole(cfg: &Config, half: Nm) -> Nm {
+    if !is_fitted(cfg) {
+        return half;
+    }
+    let square = cfg.grid.square.at(cfg.distance).max(1);
+    let most = |div: i64| {
+        let k = (i128::from(half) * i128::from(div) / i128::from(square)) as i64;
+        // Rounded to a nanometre, a line can be just inside the edge or past it.
+        [k + 1, k, k - 1]
+            .into_iter()
+            .filter(|k| *k > 0)
+            .map(|k| scaled(k, square, div))
+            .find(|at| *at <= half)
+    };
+    let first = match cfg.grid.edge {
+        GridEdge::Square => 1,
+        _ => divisions(cfg),
+    };
+    most(first).or(most(divisions(cfg))).unwrap_or(half)
+}
+
+/// The part of `r` the grid takes up, on the same centre.
+pub fn fitted(cfg: &Config, r: Rect) -> Rect {
+    if !is_fitted(cfg) || r.w() <= 0 || r.h() <= 0 {
+        return r;
+    }
+    Rect::around(r.centre(), whole(cfg, r.w() / 2), whole(cfg, r.h() / 2))
+}
+
+/// `r` made as narrow as the grid in it, so that everything on the sheet lines
+/// up with its sides. Not if that would take away much of the width.
+pub fn snug(cfg: &Config, r: Rect) -> Rect {
+    let half = whole(cfg, r.w() / 2);
+    if r.w() <= 0 || half * 20 < r.w() * 9 {
+        return r;
+    }
+    let c = r.centre().x;
+    Rect {
+        x0: c - half,
+        x1: c + half,
+        ..r
+    }
+}
+
+/// Square sizes near the one in use that go into `width` a whole and even
+/// number of times, and that number.
+pub fn sizes_that_fit(cfg: &Config, width: Nm) -> Vec<(i64, Size)> {
+    let now = cfg.grid.square.at(cfg.distance).max(1);
+    let near = width / now / 2 * 2;
+    [near - 2, near, near + 2, near + 4]
+        .into_iter()
+        .filter(|n| *n >= 2 && width / n >= MM)
+        .map(|n| (n, size_across(cfg, width, n)))
+        .collect()
+}
+
+/// The square that goes into `width` `n` times, as an angle if it is one now.
+pub fn size_across(cfg: &Config, width: Nm, n: i64) -> Size {
+    let nm = width / n.max(1);
+    let Size::Angle { unit, .. } = cfg.grid.square else {
+        return Size::nm(nm);
+    };
+    let mut s = Size::Angle {
+        micro: (unit.measure(nm, cfg.distance) * 1e6) as i64,
+        unit,
+    };
+    // Never a hair too large, or the last one would not fit.
+    while s.at(cfg.distance) > nm && s.raw() > 0 {
+        s = s.with_raw(s.raw() - 1);
+    }
+    s
+}
+
 /// Lines on one side of centre, centre included: distance and kind.
 fn lines(cfg: &Config, half: Nm) -> Vec<(Nm, Kind)> {
     let g = &cfg.grid;
     let square = g.square.at(cfg.distance).max(1);
-    let div = if square / g.divisions >= FINEST {
-        g.divisions
-    } else {
-        1
-    };
+    let div = divisions(cfg);
     (0..)
         .map(|i| {
             let kind = match (i % div, i / div % g.major_every) {

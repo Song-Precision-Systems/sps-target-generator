@@ -3,6 +3,7 @@
 use crate::card;
 use crate::grid;
 use crate::model::*;
+use crate::parts;
 use crate::place::{patches, wt, Cell, Label, Placer, Reach, GAP, SPARE};
 use crate::scene::{p, Anchor, Canvas, Item, Rect, Role, Shape, P, WHITE};
 use crate::text::{Font, PT};
@@ -51,7 +52,7 @@ pub struct Target {
 
 /// The targets that [`draw`] puts in `area`.
 pub fn count(cfg: &Config, area: Rect) -> Count {
-    let mut d = Draw::new(cfg, area);
+    let mut d = Draw::new(cfg, grid::fitted(cfg, area));
     d.counting = true;
     d.placed(0);
     d.count
@@ -64,6 +65,7 @@ pub fn draw(cv: &mut Canvas, cfg: &Config, area: Rect, page: i64) -> (Count, i64
     if area.w() <= 0 || area.h() <= 0 {
         return (Count::default(), 1);
     }
+    let area = grid::fitted(cfg, area);
     let own_grids = cfg.grid.extent == GridExtent::Target;
     let mut d = Draw::new(cfg, area);
     let (cells, reach) = d.placed(page);
@@ -76,6 +78,9 @@ pub fn draw(cv: &mut Canvas, cfg: &Config, area: Rect, page: i64) -> (Count, i64
     let every = grid::every(cfg, &grids);
     for r in &grids {
         grid::draw(cv, cfg, *r, every);
+        if cfg.grid.style != GridStyle::None {
+            cv.mark("/grid/square", *r);
+        }
     }
     if cfg.style == Style::SightIn && cfg.options.sight.cross {
         let labels: Vec<Rect> = patches(&d.cv).collect();
@@ -83,6 +88,7 @@ pub fn draw(cv: &mut Canvas, cfg: &Config, area: Rect, page: i64) -> (Count, i64
             centre_cross(cv, *r, cfg.options.sight.cross_weight, &labels);
         }
     }
+    parts::mark(cv, cfg, &d.count, &d.cv.items);
     cv.items.append(&mut d.cv.items);
     (d.count, every as i64)
 }
@@ -105,6 +111,8 @@ fn own_grid(cfg: &Config, cell: &Cell, reach: Reach) -> Rect {
         half(cell.room.h() / 2, reach.up.max(reach.down)),
     )
 }
+
+const CROSS: &str = "/options/sight/cross";
 
 /// Two lines through the middle of `r`, broken where a label is.
 fn centre_cross(cv: &mut Canvas, r: Rect, weight: u32, labels: &[Rect]) {
@@ -130,6 +138,15 @@ fn centre_cross(cv: &mut Canvas, r: Rect, weight: u32, labels: &[Rect]) {
         .filter(|l| l.x0 <= c.x && l.x1 >= c.x);
     for (a, b) in gaps(r.y0, r.y1, hits.map(|l| (l.y0, l.y1)).collect()) {
         cv.line(Role::CentreCross, p(c.x, a), p(c.x, b), weight);
+        cv.mark(
+            CROSS,
+            Rect {
+                x0: c.x,
+                y0: a,
+                x1: c.x,
+                y1: b,
+            },
+        );
     }
     let hits = labels
         .iter()
@@ -137,6 +154,15 @@ fn centre_cross(cv: &mut Canvas, r: Rect, weight: u32, labels: &[Rect]) {
         .filter(|l| l.y0 <= c.y && l.y1 >= c.y);
     for (a, b) in gaps(r.x0, r.x1, hits.map(|l| (l.x0, l.x1)).collect()) {
         cv.line(Role::CentreCross, p(a, c.y), p(b, c.y), weight);
+        cv.mark(
+            CROSS,
+            Rect {
+                x0: a,
+                y0: c.y,
+                x1: b,
+                y1: c.y,
+            },
+        );
     }
 }
 

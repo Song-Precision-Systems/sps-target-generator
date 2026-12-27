@@ -2,8 +2,10 @@
 //! tiled pages.
 
 use crate::card;
-use crate::fields::square_note;
+use crate::fields::{small_note, square_note};
+use crate::grid;
 use crate::model::{Config, FieldId, GridStyle};
+use crate::parts::Part;
 use crate::place::wt;
 use crate::scene::{p, Anchor, Canvas, Group, Item, Rect, Role, Scene};
 use crate::targets::{self, Count};
@@ -44,6 +46,7 @@ pub fn count(cfg: &Config) -> Count {
     if cfg.tile.on {
         body = Tiling::new(cfg, body).all;
     } else {
+        body = grid::snug(cfg, body);
         body.y1 -= Footer::new(cfg, body, "").height();
     }
     targets::count(cfg, share_out(cfg, body).0)
@@ -58,12 +61,22 @@ pub fn pages(cfg: &Config, today: &str, ladder: i64, only: Option<i64>) -> (Vec<
     if cfg.tile.on {
         return tiles(cfg, today, (ladder, only), body, &marks);
     }
+    body = grid::snug(cfg, body);
     let foot = Footer::new(cfg, body, "");
     let mut cv = marks;
     foot.draw(&mut cv, cfg, body);
     body.y1 -= foot.height();
     let count = compose(&mut cv, cfg, body, today, ladder);
-    (vec![Scene::single(w, h, cv.items)], count)
+    (vec![Scene::drawn(w, h, cv)], count)
+}
+
+/// The width there is for the grid, before it is made to end on a line.
+pub fn grid_width(cfg: &Config) -> Nm {
+    let body = inside(cfg, &mut Canvas::new(&cfg.ink));
+    match cfg.tile.on {
+        true => Tiling::new(cfg, body).wide,
+        false => body.w(),
+    }
 }
 
 /// How many pages one target takes.
@@ -91,7 +104,7 @@ fn compose(cv: &mut Canvas, cfg: &Config, r: Rect, today: &str, ladder: i64) -> 
     if height > 0 {
         card::draw(cv, &card, r.x0, r.y1 - height, r.w(), today);
     }
-    cv.items.append(&mut inside.items);
+    cv.take(inside);
     count
 }
 
@@ -130,11 +143,11 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
         "" => cfg.style.label(),
         t => t,
     };
-    let distance = fmt_distance(cfg.distance, cfg.units.distance);
+    let distance = fmt_distance(cfg.distance, cfg.units.distance).to_uppercase();
     let title = match (s.show_title, s.show_distance) {
         (true, true) => format!("{name}, {distance}"),
         (true, false) => name.into(),
-        (false, true) => distance,
+        (false, true) => distance.clone(),
         (false, false) => String::new(),
     }
     .to_uppercase();
@@ -144,7 +157,9 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
             GridStyle::None => "",
             _ => "SQ ",
         };
-        format!("{what}{square} = {equals}").to_uppercase()
+        let small = small_note(cfg).filter(|_| s.small_note && every == 1);
+        let small = small.map_or(String::new(), |(size, _)| format!(", SMALL {size}"));
+        format!("{what}{square} = {equals}{small}").to_uppercase()
     } else {
         String::new()
     };
@@ -211,6 +226,17 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
         "" => 0,
         _ => put(r.x1, Anchor::End, Piece(Font::Mono, NOTE, 0, note)),
     };
+    let rule = r.y0 + HEADER_RULE;
+    let line = |x0: Nm, x1: Nm| Rect {
+        x0,
+        y0: r.y0,
+        x1,
+        y1: rule,
+    };
+    let mut parts = Vec::new();
+    if note_w > 0 {
+        parts.push(("/sheet/scale_note", line(r.x1 - note_w, r.x1)));
+    }
     if !title.is_empty() {
         // Centred on the sheet, or between its neighbours if they are in the way.
         let half = text::width(Font::Label, TITLE * k / 100, TITLE_TRACK, &title) / 2;
@@ -226,8 +252,30 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
             Anchor::Middle,
             Piece(Font::Label, TITLE, TITLE_TRACK, &title),
         );
+        // The distance is the last part of it, unless that was cut off.
+        let (x0, x1) = (at - half, at + half);
+        let from = match s.show_distance && title.ends_with(&distance) {
+            true => {
+                let size = TITLE * k / 100;
+                x1 - text::width(Font::Label, size, TITLE_TRACK, &distance)
+            }
+            false => x1,
+        };
+        if from > x0 && s.show_title {
+            parts.push(("/sheet/show_title", line(x0, from)));
+        }
+        if from < x1 {
+            parts.push(("/sheet/show_distance", line(from.max(x0), x1)));
+        }
     }
-    let rule = r.y0 + HEADER_RULE;
+    parts.iter().for_each(|(id, at)| cv.mark(id, *at));
+    if s.rule_weight > 0 {
+        let at = Rect {
+            y0: rule,
+            ..line(r.x0, r.x1)
+        };
+        cv.mark("/sheet/rule_weight", at);
+    }
     cv.line(Role::Header, p(r.x0, rule), p(r.x1, rule), s.rule_weight);
 }
 
@@ -348,7 +396,7 @@ impl Footer {
         }
         if !self.note.is_empty() {
             let base = first + (self.lines - 1) * FOOTER_LINE - IN / 50;
-            cv.text(
+            let wide = cv.text(
                 Role::Header,
                 p(body.x1, base),
                 Anchor::End,
@@ -357,6 +405,13 @@ impl Footer {
                 0,
                 &self.note,
             );
+            let at = Rect {
+                x0: body.x1 - wide,
+                y0: base - self.note_size,
+                x1: body.x1,
+                y1: base,
+            };
+            cv.mark("/sheet/footer_note", at);
         }
     }
 }
@@ -370,6 +425,14 @@ fn bar(
     name: &str,
 ) {
     let len = ticks.last().map_or(0, |t| t.0);
+    let label = IN / 12 + text::width(Font::Mono, BAR_TEXT, 0, name);
+    let all = Rect {
+        x0: x,
+        y0: y - IN / 6,
+        x1: x + len + label,
+        y1: y,
+    };
+    cv.mark("/sheet/scale_bars", all);
     // Heavy settings for other lines would hide the ticks.
     let weight = cfg.sheet.rule_weight.min(750);
     cv.line(role, p(x, y), p(x + len, y), weight);
@@ -397,6 +460,11 @@ fn crop(cv: &mut Canvas, cfg: &Config, r: Rect) -> Rect {
     };
     let w = cfg.sheet.rule_weight.min(500);
     let gap = CROP / 4;
+    for (x0, x1) in [(r.x0, t.x0), (t.x1, r.x1)] {
+        for (y0, y1) in [(r.y0, t.y0), (t.y1, r.y1)] {
+            cv.mark("/sheet/crop_marks", Rect { x0, y0, x1, y1 });
+        }
+    }
     for y in [t.y0, t.y1] {
         cv.line(Role::Crop, p(r.x0, y), p(t.x0 - gap, y), w);
         cv.line(Role::Crop, p(r.x1, y), p(t.x1 + gap, y), w);
@@ -440,6 +508,8 @@ struct Tiling {
     down: Tiles,
     /// The whole target, in its own coordinates.
     all: Rect,
+    /// Its width before the grid is made to end on a line.
+    wide: Nm,
 }
 
 impl Tiling {
@@ -465,12 +535,14 @@ impl Tiling {
             x1: (t.width + tw) / 2,
             y1: (t.height + th) / 2,
         };
+        let (all, wide) = (grid::snug(cfg, all), all.w());
         Self {
             foot,
             window,
             across,
             down,
             all,
+            wide,
         }
     }
 }
@@ -489,6 +561,7 @@ fn tiles(
         across,
         down,
         all,
+        ..
     } = Tiling::new(cfg, body);
     let mut big = Canvas::new(&cfg.ink);
     let count = compose(&mut big, cfg, all, today, ladder);
@@ -541,9 +614,23 @@ fn tiles(
                 clip,
                 items,
             };
+            let seen = |q: &Part| {
+                let r = Rect {
+                    x0: (q.at.x0 + dx).max(window.x0),
+                    y0: (q.at.y0 + dy).max(window.y0),
+                    x1: (q.at.x1 + dx).min(window.x1),
+                    y1: (q.at.y1 + dy).min(window.y1),
+                };
+                let id = q.id.clone();
+                (r.x0 <= r.x1 && r.y0 <= r.y1).then_some(Part { id, at: r })
+            };
+            let mut parts: Vec<Part> = big.parts.iter().filter_map(seen).collect();
+            parts.append(&mut seams.parts);
+            parts.append(&mut around.parts);
             out.push(Scene {
                 w,
                 h,
+                parts,
                 groups: vec![
                     target,
                     plain(seams.items, Some(window)),
@@ -565,6 +652,7 @@ fn align(cv: &mut Canvas, cfg: &Config, r: Rect, across: &Tiles, down: &Tiles, (
         cv.line(Role::Align, p(x - arm, y), p(x + arm, y), weight);
         cv.line(Role::Align, p(x, y - arm), p(x, y + arm), weight);
         cv.circle(Role::Align, p(x, y), arm / 2, weight);
+        cv.mark("/tile/marks", Rect::around(p(x, y), arm, arm));
     };
     let ends = [(j > 0, -1, 0), (j + 1 < down.count, 1, 0)];
     let sides = [(i > 0, 0, -1), (i + 1 < across.count, 0, 1)];

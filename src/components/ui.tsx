@@ -62,14 +62,11 @@ export function Tip({ text, children }: { text: string; children: ReactNode }) {
   );
 }
 
-/** A heading with a hairline running to the right. */
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** Settings that belong together, with a hairline between one group and the next. */
+export function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="px-4 pt-4 pb-2">
-      <h2 className="mb-2.5 flex items-center gap-2 text-[13px] font-normal">
-        <span className="text-fg">{title}</span>
-        <span className="ml-1 h-px flex-1 bg-line" />
-      </h2>
+    <section className="border-t border-line px-4 pt-3 pb-3 first-of-type:border-t-0">
+      {title && <h3 className="mb-1 flex h-7 items-center text-[13px] font-medium text-fg">{title}</h3>}
       {children}
     </section>
   );

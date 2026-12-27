@@ -5,12 +5,13 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import type { Field, Slide } from "../lib/api";
 import { cn } from "../lib/cn";
-import { useActions, useApp } from "../lib/store";
+import { useActions, useApp, useSpot } from "../lib/store";
 import { Info, Segmented, Select, Slider, Switch } from "./ui";
 
-/** Label on the left, value on the right, a hairline below. An error hangs
+/** Label on the left, value on the right. An error hangs
     under the row, so nothing moves while the user is clicking. */
 export function Row({
+  id,
   label,
   help,
   children,
@@ -18,6 +19,8 @@ export function Row({
   error,
   htmlFor,
 }: {
+  /** The setting it is for, so that it can be pointed out. */
+  id?: string;
   label: string;
   help: string;
   children: ReactNode;
@@ -26,9 +29,10 @@ export function Row({
   error?: string;
   htmlFor?: string;
 }) {
+  const spot = useSpot<HTMLDivElement>(id);
   return (
-    <div className="relative border-b border-line">
-      <div className="flex h-9 items-center justify-between gap-3">
+    <div ref={spot} className="relative -mx-2 rounded-[4px] px-2">
+      <div className="flex h-8 items-center justify-between gap-3">
         <span className="flex shrink-0 items-center gap-1.5">
           <label htmlFor={htmlFor} className="text-[13px] text-dim">
             {label}
@@ -41,12 +45,50 @@ export function Row({
       {error && (
         <p
           role="alert"
-          className="pointer-events-none absolute top-full right-0 z-10 rounded-[4px] border border-edge bg-raised px-2 py-1 text-xs text-fg"
+          className="pointer-events-none absolute top-full right-2 z-10 rounded-[4px] border border-edge bg-raised px-2 py-1 text-xs text-fg"
         >
           {error}
         </p>
       )}
     </div>
+  );
+}
+
+/** Label above, with something as wide as the panel below. */
+export function Stack({ id, label, help, children }: {
+  id?: string;
+  label: string;
+  help: string;
+  children: ReactNode;
+}) {
+  const spot = useSpot<HTMLDivElement>(id);
+  return (
+    <div ref={spot} className="-mx-2 rounded-[4px] px-2 pb-2">
+      <div className="flex h-8 items-center gap-1.5">
+        <span className="text-[13px] text-dim">{label}</span>
+        <Info label={label} text={help} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Something worked out, not set. */
+export function Readout({ label, help, value, same }: {
+  label: string;
+  help: string;
+  value: string;
+  /** The same in another unit, on a line of its own. */
+  same?: string;
+}) {
+  return (
+    <Row
+      label={label}
+      help={help}
+      below={same && <p className="-mt-1.5 pb-1.5 text-right font-mono text-xs text-dim select-text">{same}</p>}
+    >
+      <span className="min-w-0 truncate font-mono text-[13px] text-fg select-text">{value}</span>
+    </Row>
   );
 }
 
@@ -238,7 +280,7 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
     settle();
   };
   return (
-    <div className="-mt-1.5 pb-2">
+    <div className="-mt-1 pb-1.5">
       <Slider
         label={field.label}
         text={field.value}
@@ -270,6 +312,7 @@ export const FieldRow = memo(function FieldRow({ field }: { field: Field }) {
   const id = useId();
   return (
     <Row
+      id={field.id}
       label={field.label}
       help={field.help}
       error={error}
@@ -327,30 +370,5 @@ export const Choices = memo(function Choices({ field, label }: { field: Field; l
       options={field.options}
       onChange={(v) => void edit(field.id, v)}
     />
-  );
-});
-
-/** Main fields, with the rest behind "More". */
-export const FieldList = memo(function FieldList({ fields }: { fields: Field[] }) {
-  const [open, setOpen] = useState(false);
-  const main = fields.filter((f) => !f.more);
-  const more = fields.filter((f) => f.more);
-  return (
-    <>
-      {main.map((f) => (
-        <FieldRow key={f.id} field={f} />
-      ))}
-      {more.length > 0 && (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          className="flex h-9 w-full items-center text-[13px] text-dim hover:text-fg"
-        >
-          {open ? "Less" : "More"}
-        </button>
-      )}
-      {open && more.map((f) => <FieldRow key={f.id} field={f} />)}
-    </>
   );
 });

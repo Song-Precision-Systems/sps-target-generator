@@ -5,7 +5,7 @@ import { Button, Chip, Section } from "../ui";
 
 /** Save the open target, or bring back a saved one. */
 export function PresetsPane() {
-  const { view, act, loadPreset, paneCalls } = useApp();
+  const { view, act, loadPreset, calls } = useApp();
   const [name, setName] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -13,7 +13,7 @@ export function PresetsPane() {
   const key = name.trim().toLowerCase();
   const taken = view.presets.some((p) => p.toLowerCase() === key);
   // Each time Presets is asked for, not only the first.
-  useEffect(() => box.current?.focus(), [paneCalls]);
+  useEffect(() => box.current?.focus(), [calls]);
   const copy = async (p: string) => {
     if (await act("copy_preset", { name: p })) toast(`Duplicated ${p}`);
   };
@@ -45,7 +45,7 @@ export function PresetsPane() {
       <Section title="Your Presets">
         {view.presets.length === 0 && <p className="text-[13px] text-dim">None Saved</p>}
         {view.presets.map((p) => (
-          <div key={p} className="border-b border-line py-2">
+          <div key={p} className="py-2">
             {renaming === p ? (
               <form
                 className="flex items-center gap-1.5"
@@ -89,7 +89,7 @@ export function PresetsPane() {
       </Section>
       <Section title="Built In">
         {view.built_in.map((p) => (
-          <div key={p} className="border-b border-line py-2">
+          <div key={p} className="py-2">
             <p className="mb-1.5 truncate text-[13px] text-fg">{p}</p>
             <span className="flex gap-1.5">
               <Chip onClick={() => void loadPreset(p)}>Load</Chip>

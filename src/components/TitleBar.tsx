@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import mark from "../assets/mark.svg";
 import { host } from "../lib/api";
 import { cn } from "../lib/cn";
+import { allFields, sectionOf, TITLES } from "../lib/sections";
 import { useApp } from "../lib/store";
 import { useZoomMoves } from "../lib/zoom";
 import { Button } from "./ui";
@@ -23,7 +24,10 @@ type Entry = Action | "-";
 
 /** Every command, once: the menus, the search box and the shortcuts share it. */
 function useMenus(): [string, Entry[]][] {
-  const { view, act, edit, loadPreset, showPane, busy, exportSheet, print, checkUpdate } = useApp();
+  const {
+    view, act, edit, loadPreset, open, left, right, togglePanels, busy, exportSheet, print, checkUpdate,
+  } = useApp();
+  const panels = !!(left || right);
   const zoom = useZoomMoves();
   const { can_undo, can_redo, built_in, presets } = view;
   const { rulers } = view.app;
@@ -35,12 +39,12 @@ function useMenus(): [string, Entry[]][] {
       "File",
       [
         { name: "New Target", keys: "Ctrl+N", go: () => void act("new_target") },
-        { name: "Save as Preset", keys: "Ctrl+S", go: () => showPane("presets") },
+        { name: "Save as Preset", keys: "Ctrl+S", go: () => open("presets") },
         "-",
         { name: "Export", keys: "Ctrl+E", off: busy, go: () => exportSheet() },
         { name: "Print", keys: "Ctrl+P", off: busy, go: () => print() },
         "-",
-        { name: "Settings", keys: "Ctrl+,", go: () => showPane("settings") },
+        { name: "Settings", keys: "Ctrl+,", go: () => open("settings") },
         { name: "Exit", go: () => void getCurrentWindow().close() },
       ],
     ],
@@ -69,6 +73,7 @@ function useMenus(): [string, Entry[]][] {
         { name: "Actual Size", keys: "Ctrl+1", go: () => zoom.to(1) },
         { name: "Fit Sheet", keys: "Ctrl+0", go: zoom.fit },
         "-",
+        { name: panels ? "Hide Panels" : "Show Panels", keys: "Ctrl+B", go: togglePanels },
         {
           name: rulers ? "Hide Rulers" : "Show Rulers",
           go: () => void act("app_setting", { key: "rulers", value: String(!rulers) }),
@@ -92,7 +97,7 @@ function useMenus(): [string, Entry[]][] {
           go: () => void loadPreset(name),
         })),
         "-",
-        { name: "Manage Presets", go: () => showPane("presets") },
+        { name: "Manage Presets", go: () => open("presets") },
       ],
     ],
     [
@@ -101,16 +106,16 @@ function useMenus(): [string, Entry[]][] {
         { name: "Export Calibration Sheet", off: busy, go: () => exportSheet(true) },
         { name: "Print Calibration Sheet", off: busy, go: () => print(true) },
         "-",
-        { name: "Check for Updates", go: () => (showPane("updates"), checkUpdate()) },
+        { name: "Check for Updates", go: () => (open("updates"), checkUpdate()) },
         { name: "Visit Website", go: () => void host.openWebsite().catch((e) => toast.error(String(e))) },
-        { name: "About", go: () => showPane("about") },
+        { name: "About", go: () => open("about") },
       ],
     ],
   ];
   // Only made again when something in it is different.
   return useMemo(make, [
-    act, edit, loadPreset, showPane, busy, exportSheet, print, checkUpdate, zoom, can_undo, can_redo,
-    built_in, presets, rulers, name, distance,
+    act, edit, loadPreset, open, panels, togglePanels, busy, exportSheet, print, checkUpdate, zoom,
+    can_undo, can_redo, built_in, presets, rulers, name, distance,
   ]);
 }
 
@@ -152,7 +157,7 @@ function Search({ menus, open, setOpen }: {
   open: boolean;
   setOpen: (o: boolean) => void;
 }) {
-  const { view, edit, showPane } = useApp();
+  const { view, edit, open: show, goTo } = useApp();
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const code = `${view.title}, ${view.distance}`.toUpperCase();
@@ -204,12 +209,28 @@ function Search({ menus, open, setOpen }: {
                 <Command.Item
                   key={s.key}
                   value={`target ${s.label}`}
-                  onSelect={pick(() => (showPane("target"), void edit("/style", s.key)))}
+                  onSelect={pick(() => (show("target"), void edit("/style", s.key)))}
                   className={item}
                 >
                   {s.label}
                 </Command.Item>
               ))}
+            </Command.Group>
+            <Command.Group heading="Settings" className={group}>
+              {allFields(view).map((f) => {
+                const place = TITLES[sectionOf(f.id)];
+                return (
+                  <Command.Item
+                    key={f.id}
+                    value={`setting ${place} ${f.label}`}
+                    onSelect={pick(() => goTo(f.id))}
+                    className={item}
+                  >
+                    {f.label}
+                    <span className="text-xs opacity-70">{place}</span>
+                  </Command.Item>
+                );
+              })}
             </Command.Group>
             {menus.map(([title, entries]) => (
               <Command.Group key={title} heading={title} className={group}>
@@ -236,7 +257,7 @@ function Search({ menus, open, setOpen }: {
         <button
           ref={button}
           type="button"
-          aria-label="Search commands and presets"
+          aria-label="Search settings, commands and presets"
           title="Ctrl+K"
           onClick={() => setOpen(true)}
           className="h-8 w-full truncate border border-line px-3 text-left font-mono text-xs text-fg transition-colors duration-150 hover:border-edge"

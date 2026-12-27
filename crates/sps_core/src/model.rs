@@ -67,6 +67,15 @@ choices!(GridStyle {
     None = "None",
 });
 choices!(GridExtent { #[default] Sheet = "Full Sheet", Target = "Per Target" });
+choices!(
+    /// What the grid ends on. Squares are never stretched: the grid is made a
+    /// little smaller to end on a line.
+    GridEdge {
+        #[default] Cut = "Edge",
+        Division = "Divisions",
+        Square = "Squares",
+    }
+);
 choices!(AimShape {
     #[default] Diamond = "Diamond",
     Dot = "Dot",
@@ -192,6 +201,7 @@ pub struct Grid {
     pub divisions: i64,
     pub major_every: i64,
     pub extent: GridExtent,
+    pub edge: GridEdge,
     pub border: bool,
     pub minor_weight: u32,
     pub square_weight: u32,
@@ -209,6 +219,7 @@ impl Default for Grid {
             divisions: 5,
             major_every: 1,
             extent: GridExtent::Sheet,
+            edge: GridEdge::Cut,
             border: true,
             minor_weight: 100,
             square_weight: 250,
@@ -553,6 +564,8 @@ pub struct Sheet {
     pub show_title: bool,
     pub show_distance: bool,
     pub scale_note: bool,
+    /// Adds the size of the small squares to the scale note.
+    pub small_note: bool,
     pub scale_bars: bool,
     pub footer_note: String,
     pub rule_weight: u32,
@@ -566,6 +579,7 @@ impl Default for Sheet {
             show_title: true,
             show_distance: true,
             scale_note: true,
+            small_note: false,
             scale_bars: true,
             footer_note: "Print at 100%, actual size".into(),
             rule_weight: 1000,

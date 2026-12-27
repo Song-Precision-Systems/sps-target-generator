@@ -2,7 +2,7 @@ import { useApp } from "../../lib/store";
 import { Button } from "../ui";
 
 export function UpdatesPane() {
-  const { view, update, showPane, installing, checkUpdate, installUpdate } = useApp();
+  const { view, update, close, installing, checkUpdate, installUpdate } = useApp();
   const text = {
     checking: "Checking for updates.",
     latest: `v${view.version} is the latest version.`,
@@ -23,7 +23,7 @@ export function UpdatesPane() {
             <Button primary onClick={() => installUpdate()} disabled={installing}>
               {installing ? "Downloading" : "Install and Restart"}
             </Button>
-            <Button onClick={() => showPane("target")} disabled={installing}>Later</Button>
+            <Button onClick={() => close("right")} disabled={installing}>Later</Button>
           </div>
         </>
       ) : (

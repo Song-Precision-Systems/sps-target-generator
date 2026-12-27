@@ -189,6 +189,9 @@ pub fn draw(cv: &mut Canvas, cfg: &Config, x0: Nm, y0: Nm, w: Nm, today: &str) {
                 y1: y + h,
             };
             cv.rect(Role::Card, r, cfg.card.weight);
+            if let Some(n) = cfg.card.fields.iter().position(|f| f.id == c.id) {
+                cv.mark(&format!("/card/fields/{n}/value"), r);
+            }
             let pad = 6 * PT;
             let label = 5 * PT + PT / 2;
             let room = r.w() - 2 * pad;

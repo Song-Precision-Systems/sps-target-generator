@@ -1,11 +1,11 @@
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { useApp } from "../../lib/store";
-import { FieldRow, Row } from "../fields";
-import { Button, Info, Section, Segmented, Switch } from "../ui";
+import { Row, Stack } from "../fields";
+import { Button, Section, Segmented, Switch } from "../ui";
 
 export function SettingsPane() {
-  const { view, act, checkUpdate, showPane } = useApp();
+  const { view, act, checkUpdate, open } = useApp();
   const id = useId();
   const rulers = useId();
   const [asking, setAsking] = useState(false);
@@ -15,11 +15,6 @@ export function SettingsPane() {
   };
   return (
     <>
-      <Section title="Export">
-        {view.export.map((f) => (
-          <FieldRow key={f.id} field={f} />
-        ))}
-      </Section>
       <Section title="Preview">
         <Row
           label="Rulers"
@@ -43,19 +38,18 @@ export function SettingsPane() {
             onChange={(on) => void act("app_setting", { key: "auto_check", value: String(on) })}
           />
         </Row>
-        <div className="py-2.5">
-          <div className="mb-1 flex items-center gap-1.5">
-            <p className="text-[13px] text-dim">Channel</p>
-            <Info label="Channel" text="Stable gets finished versions. Beta gets new features sooner, with more rough edges." />
-          </div>
+        <Stack
+          label="Channel"
+          help="Stable gets finished versions. Beta gets new features sooner, with more rough edges."
+        >
           <Segmented
             label="Channel"
             value={view.app.channel}
             options={[["stable", "Stable"], ["beta", "Beta"]]}
             onChange={(value) => void act("app_setting", { key: "channel", value })}
           />
-        </div>
-        <Button className="w-full" onClick={() => (showPane("updates"), checkUpdate())}>
+        </Stack>
+        <Button className="mt-1 w-full" onClick={() => (open("updates"), checkUpdate())}>
           Check for Updates
         </Button>
       </Section>

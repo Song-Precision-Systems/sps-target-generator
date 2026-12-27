@@ -6,7 +6,7 @@ SPS Target Generator is a free, open source Windows app. Pick a target, set your
 
 **[Download for Windows](https://downloads.songprecisionsystems.com/target-generator)** (Windows 10 and 11, 64-bit)
 
-![The app window: target styles on the left, a sight-in grid on a Letter sheet in the middle, and its settings on the right](docs/app.png)
+![The app window: sections down both sides, the Target section open on the left and a sight-in grid on a Letter sheet in the middle](docs/app.png)
 
 ## Targets
 
@@ -31,12 +31,13 @@ There are eleven styles. Each name links to a sample PDF.
 - **Units:** inches, centimeters or millimeters for sizes, yards, meters or feet for distance, and MOA, MIL or IPHY for angles. Most sizes can be typed as a length or an angle, such as `1 in` or `0.1 MIL`.
 - **Conversions:** one size shown in every unit at your distance, with 0.25 MOA and 0.1 MIL clicks.
 - **Layout:** rows, columns and spacing that fit the sheet by themselves or are set by you. On styles made of separate targets, each one can have its own position and size.
-- **Grid and Aim Points:** square size, line style, thickness, color, shape and center dot.
+- **Grid and Aim Points:** square size, line style, thickness, color, shape and center dot. The grid can fill the width exactly or end on whole squares, and the size of its small squares is always shown.
 - **Zeroing Dot:** an estimate of where to hit up close for a zero farther out, from your scope height and muzzle velocity. Confirm the zero at its real distance.
 - **Paper:** Letter, Legal, Tabloid, A4, A3 or a custom size.
 - **Large Targets:** one target split across several sheets to tape together, up to 10 ft on a side, with overlap and alignment marks.
 - **Data Card:** boxes for the date, distance, conditions, rifle, cartridge, reloading data and notes, printed under the target.
 - **Presets:** save a target with all of its settings and load it again later.
+- **Click to Edit:** click anything on the sheet to open its setting.
 - **Undo and Redo,** keyboard shortcuts, and command search with `Ctrl+K`.
 
 ## True Size

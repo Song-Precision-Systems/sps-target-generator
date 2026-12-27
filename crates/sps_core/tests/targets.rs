@@ -599,6 +599,7 @@ fn random(seed: u64) -> Config {
     c.paper.orientation = pick(Orientation::ALL, next());
     c.grid.style = pick(GridStyle::ALL, next());
     c.grid.extent = pick(GridExtent::ALL, next());
+    c.grid.edge = pick(GridEdge::ALL, next());
     c.aim.shape = pick(AimShape::ALL, next());
     let o = &mut c.options;
     o.dots.order = pick(DotOrder::ALL, next());

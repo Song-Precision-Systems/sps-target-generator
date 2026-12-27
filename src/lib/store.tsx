@@ -1,10 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { toast } from "sonner";
 import { change, host, type Changes, type UpdateStatus, type View } from "./api";
+import { still } from "./motion";
+import { isLeft, sectionOf, TITLES, type Left, type Right, type Section } from "./sections";
 
-type Pane = "target" | "presets" | "settings" | "updates" | "about";
 export type Side = "left" | "right";
 type Update =
   | UpdateStatus
@@ -21,13 +22,18 @@ interface App {
   act: <K extends keyof Changes>(command: K, args?: Changes[K]) => Promise<boolean>;
   edit: (id: string, value: string) => Promise<boolean>;
   loadPreset: (name: string) => Promise<void>;
-  /** What the right panel shows, and how many times it was asked for. */
-  pane: Pane;
-  paneCalls: number;
-  showPane: (p: Pane) => void;
-  /** Which side panel is open while the window is narrow. */
-  side: Side | null;
-  setSide: (s: Side | null) => void;
+  /** The section open on each side, and how many times one was asked for. */
+  left: Left | null;
+  right: Right | null;
+  calls: number;
+  open: (s: Section) => void;
+  close: (s: Side) => void;
+  /** Hide both sides, or bring back what was there. */
+  togglePanels: () => void;
+  /** Open the section with this setting, and point it out. */
+  goTo: (id: string) => void;
+  /** Panels lie over the sheet, one at a time. */
+  narrow: boolean;
   update: Update;
   checkUpdate: () => void;
   installing: boolean;
@@ -42,8 +48,33 @@ interface App {
 const Context = createContext<App | null>(null);
 
 /** The part of the app that never changes: using it alone never redraws. */
-type Actions = Pick<App, "run" | "act" | "edit" | "loadPreset" | "showPane">;
+type Actions = Pick<App, "run" | "act" | "edit" | "loadPreset" | "open" | "goTo">;
 const ActionsContext = createContext<Actions | null>(null);
+
+/** The setting to point out. `seen` once it has been. */
+interface Spot {
+  id: string;
+  seen: boolean;
+}
+const SpotContext = createContext<Spot | null>(null);
+
+/** For the row of the setting `id`: it scrolls into view and lights up when
+    someone clicks what it changes on the sheet. */
+export function useSpot<T extends HTMLElement>(id?: string): RefObject<T | null> {
+  const row = useRef<T>(null);
+  const spot = useContext(SpotContext);
+  useEffect(() => {
+    if (!row.current || !spot || spot.seen || spot.id !== id) return;
+    spot.seen = true;
+    row.current.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
+    const lit = { background: "var(--color-edge)" };
+    row.current.animate([lit, { ...lit, offset: 0.5 }, { background: "transparent" }], {
+      duration: 1600,
+      easing: "ease-out",
+    });
+  }, [spot, id]);
+  return row;
+}
 
 export function useActions() {
   const actions = useContext(ActionsContext);
@@ -75,12 +106,47 @@ export function useApp() {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+const NARROW = "(width < 1100px)";
+
+interface Open {
+  left: Left | null;
+  right: Right | null;
+}
+const OPEN: Open = { left: "target", right: null };
+const NONE: Open = { left: null, right: null };
+const MEMORY = "panels";
+
+/** The sections that were open last time. */
+function remembered(): Open {
+  try {
+    const { left, right } = JSON.parse(localStorage.getItem(MEMORY) ?? "") as Open;
+    const known = (s: string | null) => s === null || s in TITLES;
+    if (known(left) && known(right)) return { left, right };
+  } catch {
+    // Nothing saved yet.
+  }
+  return OPEN;
+}
+
+function useNarrow() {
+  const [narrow, set] = useState(() => matchMedia(NARROW).matches);
+  useEffect(() => {
+    const m = matchMedia(NARROW);
+    const go = () => set(m.matches);
+    m.addEventListener("change", go);
+    return () => m.removeEventListener("change", go);
+  }, []);
+  return narrow;
+}
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<View | null>(null);
   const [failed, setFailed] = useState("");
-  const [{ pane, paneCalls }, setPane] = useState({ pane: "target" as Pane, paneCalls: 0 });
-  const [side, setSide] = useState<Side | null>(null);
+  const narrow = useNarrow();
+  const [wide, setWide] = useState(remembered);
+  const [over, setOver] = useState(NONE);
+  const [calls, setCalls] = useState(0);
+  const [spot, setSpot] = useState<Spot | null>(null);
   const [update, setUpdate] = useState<Update>({ state: "checking" });
   const [installing, setInstalling] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -117,17 +183,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const edit = useCallback((id: string, value: string) => act("edit", { id, value }), [act]);
 
-  const showPane = useCallback((p: Pane) => {
-    setPane((now) => ({ pane: p, paneCalls: now.paneCalls + 1 }));
-    // Presets, settings, updates and about live in the right panel.
-    if (p !== "target") setSide("right");
-  }, []);
+  const open = useCallback(
+    (s: Section) => {
+      const part = isLeft(s) ? { left: s } : { right: s };
+      if (narrow) setOver({ ...NONE, ...part });
+      else setWide((now) => ({ ...now, ...part }));
+      setCalls((n) => n + 1);
+    },
+    [narrow],
+  );
+  const close = useCallback(
+    (s: Side) => (narrow ? setOver : setWide)((now) => (now[s] ? { ...now, [s]: null } : now)),
+    [narrow],
+  );
+  /** What was open before both sides were hidden. */
+  const hidden = useRef(OPEN);
+  const togglePanels = useCallback(() => {
+    const [now, set] = narrow ? [over, setOver] : [wide, setWide];
+    if (now.left || now.right) {
+      hidden.current = now;
+      set(NONE);
+    } else set(narrow ? { ...NONE, left: hidden.current.left ?? "target" } : hidden.current);
+  }, [narrow, over, wide]);
+  const goTo = useCallback(
+    (id: string) => {
+      open(sectionOf(id));
+      setSpot({ id, seen: false });
+    },
+    [open],
+  );
+  useEffect(() => localStorage.setItem(MEMORY, JSON.stringify(wide)), [wide]);
+  useEffect(() => setOver(NONE), [narrow]);
+  const { left, right } = narrow ? over : wide;
 
   const loadPreset = useCallback(
-    async (name: string) => {
-      if (await act("load_preset", { name })) showPane("target");
-    },
-    [act, showPane],
+    async (name: string) => void (await act("load_preset", { name })),
+    [act],
   );
 
   const checkUpdate = useCallback(async () => {
@@ -213,23 +304,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const app = useMemo<App | null>(
     () =>
       view && {
-        view, run, act, edit, loadPreset, pane, paneCalls, showPane, side, setSide, update,
-        checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
+        view, run, act, edit, loadPreset, left, right, calls, open, close, togglePanels, goTo,
+        narrow, update, checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
       },
     [
-      view, run, act, edit, loadPreset, pane, paneCalls, showPane, side, update, checkUpdate,
-      installing, installUpdate, busy, format, exportSheet, print,
+      view, run, act, edit, loadPreset, left, right, calls, open, close, togglePanels, goTo, narrow,
+      update, checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
     ],
   );
   const actions = useMemo(
-    () => ({ run, act, edit, loadPreset, showPane }),
-    [run, act, edit, loadPreset, showPane],
+    () => ({ run, act, edit, loadPreset, open, goTo }),
+    [run, act, edit, loadPreset, open, goTo],
   );
   if (failed) return <p className="p-6">The app could not start: {failed}</p>;
   return (
     app && (
       <ActionsContext value={actions}>
-        <Context value={app}>{children}</Context>
+        <SpotContext value={spot}>
+          <Context value={app}>{children}</Context>
+        </SpotContext>
       </ActionsContext>
     )
   );

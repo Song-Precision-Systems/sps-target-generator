@@ -59,6 +59,15 @@ export interface View {
   length_unit: LengthUnit;
   render_ms: number;
   square: [string, string];
+  /** The same for the small squares inside, if there are any. */
+  small_square: [string, string] | null;
+  /** Squares across the grid, and down. */
+  squares: [number, number];
+  /** How many across would fill the grid exactly, and the size they would be. */
+  fits: [number, string][];
+  /** What on this sheet belongs to which setting. Each box is its left, top,
+      right and bottom, in inches. */
+  parts: { id: string; label: string; boxes: [number, number, number, number][] }[];
   distance: string;
   summary: string;
   /** Said when a typed number of targets does not fit. */
@@ -93,6 +102,8 @@ export interface Changes {
   /** `visit` is one drag, which undoes as one step. */
   slide: { id: string; to: number; visit: number };
   pick_target: { target: number };
+  /** Squares that fill the width of the grid `across` times. */
+  fit_grid: { across: number };
   convert: { text: string };
   add_target: undefined;
   remove_target: undefined;

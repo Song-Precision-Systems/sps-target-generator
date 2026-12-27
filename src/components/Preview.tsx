@@ -1,15 +1,16 @@
 import { animate, type JSAnimation } from "animejs";
-import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import {
+  ChevronLeft, ChevronRight, Maximize, Redo2, Ruler as RulerIcon, Undo2, ZoomIn, ZoomOut,
+} from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
-import { host, type Field, type LengthUnit, type View } from "../lib/api";
+import type { RefObject } from "react";
+import { host, type LengthUnit, type View } from "../lib/api";
 import { cn } from "../lib/cn";
 import { fadeIn, still } from "../lib/motion";
-import { useActions, useApp } from "../lib/store";
+import { useApp } from "../lib/store";
 import { clampZoom, useZoom } from "../lib/zoom";
-import { FieldRow, TextValue } from "./fields";
-import { Select, Tip } from "./ui";
+import { Tip } from "./ui";
 
 const RULER = 18;
 /** Kept free around the sheet and its rulers. */
@@ -159,110 +160,86 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
     .reverse();
 });
 
-function ZoomButton({ className, ...rest }: React.ComponentProps<"button">) {
+function Tool({ name, keys, ...rest }: React.ComponentProps<"button"> & { name: string; keys?: string }) {
   return (
     <button
       type="button"
-      className={cn(
-        "grid w-7 place-items-center transition-colors duration-150 hover:bg-raised focus-visible:-outline-offset-2",
-        className,
-      )}
+      aria-label={name}
+      title={keys ? `${name} (${keys})` : name}
+      className="grid size-7 place-items-center rounded-[4px] text-dim transition-colors duration-150 hover:bg-raised hover:text-fg disabled:pointer-events-none disabled:opacity-40"
       {...rest}
     />
   );
 }
 
-/** Paper, zoom and, for custom paper, its size. */
-const Toolbar = memo(function Toolbar({ paper }: { paper: Field[] }) {
-  const { edit } = useActions();
+/** Undo on the left, zoom in the middle, sheets on the right. */
+function Toolbar() {
+  const { view, act } = useApp();
   const zoom = useZoom();
-  const [size, turn, margin, ...custom] = paper;
   const percent = Math.round(zoom.value * 100);
+  const { rulers } = view.app;
+  const icon = { size: 16, strokeWidth: 1.5 };
   return (
-    <>
-      <div className="line-below flex min-h-10 shrink-0 flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 px-4 py-1.5">
-        {[size, turn].map(
-          (f) =>
-            f && (
-              <Tip key={f.id} text={f.help}>
-                <Select
-                  boxed
-                  label={f.label}
-                  value={f.value}
-                  options={f.options}
-                  onChange={(v) => void edit(f.id, v)}
-                />
-              </Tip>
-            ),
-        )}
-        {margin && (
-          <Tip text={margin.help}>
-            <label className="flex h-7 items-center gap-1.5 rounded-[6px] border border-line bg-raised px-2.5 text-[13px] hover:border-edge">
-              <TextValue hug id={margin.id} label={margin.label} value={margin.value} nudge={margin.nudge} />
-              margins
-            </label>
-          </Tip>
-        )}
-        <div className="flex h-7 items-stretch overflow-hidden rounded-[6px] border border-line font-mono text-[13px]">
-          <ZoomButton aria-label="Zoom Out" onClick={() => zoom.by(0.8)}>
-            <Minus size={14} strokeWidth={2} />
-          </ZoomButton>
-          <ZoomButton
-            title="Fit Sheet"
-            aria-label={`Fit Sheet, now ${percent}%`}
-            className="w-14 border-x border-line text-xs"
-            onClick={zoom.fit}
-          >
-            {percent}%
-          </ZoomButton>
-          <ZoomButton aria-label="Zoom In" onClick={() => zoom.by(1.25)}>
-            <Plus size={14} strokeWidth={2} />
-          </ZoomButton>
-        </div>
+    <div className="line-below grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 bg-panel px-2">
+      <div className="flex gap-0.5">
+        <Tool name="Undo" keys="Ctrl+Z" disabled={!view.can_undo} onClick={() => void act("history", { back: true })}>
+          <Undo2 {...icon} />
+        </Tool>
+        <Tool name="Redo" keys="Ctrl+Y" disabled={!view.can_redo} onClick={() => void act("history", { back: false })}>
+          <Redo2 {...icon} />
+        </Tool>
+        <Tool
+          name={rulers ? "Hide Rulers" : "Show Rulers"}
+          onClick={() => void act("app_setting", { key: "rulers", value: String(!rulers) })}
+        >
+          <RulerIcon {...icon} />
+        </Tool>
+      </div>
+      <div className="flex items-center gap-0.5">
+        <Tool name="Zoom Out" keys="Ctrl+-" onClick={() => zoom.by(0.8)}>
+          <ZoomOut {...icon} />
+        </Tool>
+        <span className="w-12 text-center font-mono text-xs">{percent}%</span>
+        <Tool name="Zoom In" keys="Ctrl+=" onClick={() => zoom.by(1.25)}>
+          <ZoomIn {...icon} />
+        </Tool>
+        <span className="mx-1.5 h-4 w-px bg-line" />
+        <Tool name="Fit Sheet" keys="Ctrl+0" onClick={zoom.fit}>
+          <Maximize {...icon} />
+        </Tool>
         <Tip text="Shows the sheet at full size, before any printing.">
           <button
             type="button"
             aria-pressed={Math.abs(zoom.value - 1) < 0.001}
             onClick={() => zoom.to(1)}
-            className="h-7 rounded-[6px] border border-line px-3 text-[13px] transition-colors duration-150 hover:bg-raised aria-pressed:border-bone aria-pressed:bg-bone aria-pressed:text-ink"
+            className="h-7 rounded-[4px] px-2 text-[13px] whitespace-nowrap text-dim transition-colors duration-150 hover:bg-raised hover:text-fg aria-pressed:text-fg"
           >
             Actual Size
           </button>
         </Tip>
       </div>
-      {custom.length > 0 && (
-        <div className="line-below flex shrink-0 justify-center gap-6 px-4 [&>div]:w-44 [&>div]:border-0">
-          {custom.map((f) => (
-            <FieldRow key={f.id} field={f} />
-          ))}
-        </div>
-      )}
-    </>
+      <div className="flex justify-end">
+        <Pages />
+      </div>
+    </div>
   );
-});
+}
 
 /** Which sheet of several is on show. */
 function Pages() {
   const { view, act } = useApp();
   if (view.pages < 2) return null;
   const go = (by: number) => void act("show_page", { page: view.page + by });
-  const arrow = (name: string, by: number, icon: ReactNode) => (
-    <button
-      type="button"
-      aria-label={name}
-      title={name}
-      disabled={!view.svg || view.page + by < 0 || view.page + by >= view.pages}
-      onClick={() => go(by)}
-      className="grid size-6 place-items-center rounded-[4px] text-fg hover:bg-raised focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-40"
-    >
-      {icon}
-    </button>
-  );
+  const last = view.page + 1 >= view.pages;
   return (
-    <span className="flex shrink-0 items-center gap-1 text-fg">
-      {arrow("Previous Sheet", -1, <ChevronLeft size={14} />)}
+    <span className="flex shrink-0 items-center gap-0.5 font-mono text-xs whitespace-nowrap">
+      <Tool name="Previous Sheet" disabled={!view.svg || view.page === 0} onClick={() => go(-1)}>
+        <ChevronLeft size={16} strokeWidth={1.5} />
+      </Tool>
       Sheet {view.page + 1}/{view.pages}
-      {arrow("Next Sheet", 1, <ChevronRight size={14} />)}
+      <Tool name="Next Sheet" disabled={!view.svg || last} onClick={() => go(1)}>
+        <ChevronRight size={16} strokeWidth={1.5} />
+      </Tool>
     </span>
   );
 }
@@ -292,6 +269,71 @@ const Picked = memo(function Picked({ box, w, h }: { box: View["covers"][number]
   );
 });
 
+type Box = View["parts"][number]["boxes"][number];
+interface Hit {
+  id: string;
+  label: string;
+  box: Box;
+}
+/** This near something thin still counts, in pixels. */
+const NEAR = 5;
+
+/** What is under a point of the sheet: the smallest thing there. Lines come
+    after shapes, then the grid behind them, then the paper. */
+function hitAt(view: View, x: number, y: number, scale: number): Hit | null {
+  const [w, h] = view.paper_size;
+  if (x < 0 || y < 0 || x > w || y > h) return null;
+  const near = NEAR / scale;
+  let best: Hit = { id: "/paper/size", label: "Paper", box: [0, 0, w, h] };
+  let rank: [number, number] = [3, 0];
+  for (const { id, label, boxes } of view.parts) {
+    for (const box of boxes) {
+      const [bw, bh] = [box[2] - box[0], box[3] - box[1]];
+      const [px, py] = [Math.max(0, near - bw / 2), Math.max(0, near - bh / 2)];
+      if (x < box[0] - px || x > box[2] + px || y < box[1] - py || y > box[3] + py) continue;
+      const line = (px > 0) !== (py > 0);
+      const kind = id === "/grid/square" ? 2 : line ? 1 : 0;
+      const area = (bw + 2 * px) * (bh + 2 * py);
+      if (kind > rank[0] || (kind === rank[0] && area >= rank[1])) continue;
+      best = { id, label, box };
+      rank = [kind, area];
+    }
+  }
+  return best;
+}
+
+/** A frame and a name for what a click would open. Drawn again on its own, as
+    the pointer moves often. */
+function Hover({ report, scale }: { report: RefObject<(h: Hit | null) => void>; scale: number }) {
+  const { view } = useApp();
+  const [hit, setHit] = useState<Hit | null>(null);
+  useLayoutEffect(() => {
+    report.current = (h) =>
+      setHit((now) => (now && h && now.id === h.id && now.box === h.box ? now : h));
+  }, [report]);
+  // It may have moved.
+  useEffect(() => setHit(null), [view.svg]);
+  // These are behind everything else: a frame would nearly always be on.
+  if (!hit || hit.id === "/paper/size" || hit.id === "/grid/square") return null;
+  const [x0, y0, x1, y1] = hit.box.map((v) => v * scale) as Box;
+  return (
+    <div
+      data-hit={hit.id}
+      className="pointer-events-none absolute z-10 rounded-[2px] outline-[1.5px] outline-offset-3 outline-ink"
+      style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0 }}
+    >
+      <span
+        className={cn(
+          "absolute left-1/2 -translate-x-1/2 rounded-[4px] bg-ink px-2 py-0.5 text-xs whitespace-nowrap text-fg",
+          y0 >= 28 ? "bottom-full mb-2" : "top-full mt-2",
+        )}
+      >
+        {hit.label}
+      </span>
+    </div>
+  );
+}
+
 type Cursor = [number, number] | null;
 type Report = RefObject<(c: Cursor) => void>;
 
@@ -312,28 +354,41 @@ function Readout({ report }: { report: Report }) {
 }
 
 function StatusBar({ report }: { report: Report }) {
-  const { view, update, showPane } = useApp();
+  const { view, update, open, goTo } = useApp();
   const note = UPDATE_NOTES[update.state];
   return (
-    <footer className="line-above flex h-8 shrink-0 items-center gap-6 overflow-hidden px-4 font-mono text-xs whitespace-nowrap text-dim">
-      <span className="min-w-0 truncate">
-        SQ {view.square[0]} = <span className="text-fg">{view.square[1]}</span> @ {view.distance}
-      </span>
+    <footer className="line-above flex h-8 shrink-0 items-center gap-5 overflow-hidden px-4 font-mono text-xs whitespace-nowrap text-dim">
+      <button
+        type="button"
+        onClick={() => goTo("/grid/square")}
+        className="min-w-0 truncate hover:text-fg focus-visible:-outline-offset-1"
+      >
+        SQ {view.square[0]} = <span className="text-fg">{view.square[1]}</span>
+        <span className="@max-[420px]:hidden"> @ {view.distance}</span>
+      </button>
+      {view.small_square && (
+        <button
+          type="button"
+          onClick={() => goTo("/grid/divisions")}
+          className="min-w-0 truncate hover:text-fg focus-visible:-outline-offset-1 @max-[600px]:hidden"
+        >
+          SMALL {view.small_square[0]} = <span className="text-fg">{view.small_square[1]}</span>
+        </button>
+      )}
       {view.short ? (
         <span className="shrink-0 text-fg">{view.short}</span>
       ) : (
-        <span className="min-w-0 truncate max-[1300px]:hidden">{view.summary}</span>
+        <span className="shrink-0 @max-[1000px]:hidden">{view.summary}</span>
       )}
-      <Pages />
       <span className="flex-1" />
-      <span className="shrink-0 max-[1180px]:hidden">
+      <span className="shrink-0 @max-[860px]:hidden">
         <Readout report={report} />
       </span>
-      <span className="shrink-0 max-[1180px]:hidden">{view.render_ms.toFixed(1)} ms</span>
+      <span className="shrink-0 @max-[860px]:hidden">{view.render_ms.toFixed(1)} ms</span>
       <button
         type="button"
         className="flex shrink-0 items-center gap-2 hover:text-fg focus-visible:-outline-offset-1"
-        onClick={() => showPane("updates")}
+        onClick={() => open("updates")}
       >
         {note && <span className="size-1.5 rounded-full bg-bone" />}v{view.version}
         {note && ` ${note}`}
@@ -378,11 +433,12 @@ function useDensity() {
 }
 
 export function Preview() {
-  const { view, act, showPane } = useApp();
+  const { view, act, goTo, left: section } = useApp();
   const zoom = useZoom();
   const ppi = useScreenPpi();
   const density = useDensity();
   const report = useRef<(c: Cursor) => void>(() => {});
+  const point = useRef<(h: Hit | null) => void>(() => {});
   const [space, setSpace] = useState(false);
   const [held, setHeld] = useState(false);
   /** The canvas inside its scroll bars. */
@@ -534,21 +590,16 @@ export function Preview() {
 
   /** Where the button went down, while it could still be a click. */
   const press = useRef<[number, number] | null>(null);
-  /** The smallest target under the pointer, for one inside another's label. */
+  /** Open the setting for what is under the pointer. */
   const pick = (e: React.PointerEvent) => {
     const p = paper.current?.getBoundingClientRect();
-    if (!p) return;
-    const [cx, cy] = [((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h];
-    const area = (n: number) => {
-      const c = view.covers[n];
-      return c ? (c[2] - c[0]) * (c[3] - c[1]) : Infinity;
-    };
-    const hit = view.covers
-      .flatMap((c, n) => (c && cx >= c[0] && cx <= c[2] && cy >= c[1] && cy <= c[3] ? [n] : []))
-      .sort((a, b) => area(a) - area(b))[0];
-    if (hit === undefined) return;
-    showPane("target");
-    if (hit !== view.hand?.picked) void act("pick_target", { target: hit });
+    const hit = p && hitAt(view, ((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h, pw / w);
+    if (!hit) return;
+    point.current(null);
+    const own = /^\/layout\/spots\/(\d+)\//.exec(hit.id);
+    const target = own && Number(own[1]);
+    if (target !== null && target !== view.hand?.picked) void act("pick_target", { target });
+    goTo(hit.id);
   };
 
   const grab = useRef<[number, number] | null>(null);
@@ -558,8 +609,8 @@ export function Preview() {
   };
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <Toolbar paper={view.paper} />
+    <main className="@container flex min-w-0 flex-1 flex-col">
+      <Toolbar />
       <div
         ref={area}
         tabIndex={-1}
@@ -571,13 +622,17 @@ export function Preview() {
           if (e.button > 1 || onBar) return;
           grab.current = [e.clientX, e.clientY];
           press.current = e.button === 0 && !space ? grab.current : null;
-          setHeld(true);
+          if (!press.current) setHeld(true);
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
           const from = grab.current;
           const start = press.current;
-          if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 4) press.current = null;
+          if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 4) {
+            press.current = null;
+            point.current(null);
+            setHeld(true);
+          }
           if (from) {
             e.currentTarget.scrollLeft -= e.clientX - from[0];
             e.currentTarget.scrollTop -= e.clientY - from[1];
@@ -586,14 +641,18 @@ export function Preview() {
           const p = paper.current?.getBoundingClientRect();
           if (!p) return;
           const [cx, cy] = [((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h];
-          report.current(cx >= 0 && cy >= 0 && cx <= w && cy <= h ? [cx, cy] : null);
+          const hit = hitAt(view, cx, cy, pw / w);
+          report.current(hit && [cx, cy]);
+          if (held) return;
+          point.current(space ? null : hit);
+          e.currentTarget.toggleAttribute("data-hit", !!hit);
         }}
         onPointerUp={(e) => {
           if (press.current) pick(e);
           press.current = null;
         }}
         onLostPointerCapture={drop}
-        onPointerLeave={() => report.current(null)}
+        onPointerLeave={() => (report.current(null), point.current(null))}
       >
         <div className="relative" style={{ width: x + pw + EDGE, height: y + ph + EDGE }}>
           <div
@@ -602,9 +661,10 @@ export function Preview() {
             style={{ left: x, top: y, width: pw, height: ph }}
           >
             <Sheet svg={view.svg} label={view.title} step={step} />
-            {view.hand && view.hand.total > 0 && (
+            {section === "layout" && view.hand && view.hand.total > 0 && (
               <Picked box={view.covers[view.hand.picked] ?? null} w={w} h={h} />
             )}
+            <Hover report={point} scale={pw / w} />
             {ruler > 0 && (
               <>
                 <Ruler length={w} size={pw} unit={view.length_unit} from={left} to={right} />

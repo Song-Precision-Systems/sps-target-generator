@@ -483,7 +483,7 @@ proptest! {
             }
         }
         let clip = clipped.then_some(Rect { x0: 0, y0: 0, x1: w, y1: h });
-        let scene = Scene { w, h, groups: vec![Group { dx, dy, clip, items: cv.items }] };
+        let scene = Scene { w, h, groups: vec![Group { dx, dy, clip, items: cv.items }], parts: Vec::new() };
         let pages = read(&sps_export::pdf(std::slice::from_ref(&scene), 1).unwrap());
         check(&scene, &pages[0]);
     }

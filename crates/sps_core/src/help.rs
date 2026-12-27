@@ -65,8 +65,9 @@ pub fn field(id: &str) -> &'static str {
         "/units/angle" => "Unit for angles. At 100 yd, 1 MOA is about 1.047 in, 1 MIL is 3.6 in and 1 IPHY is exactly 1 in.",
 
         "/grid/square" => "Size of one grid square. Type a length, such as 1 in, or an angle, such as 1 MOA.",
-        "/grid/divisions" => "How many small steps each square is split into.",
+        "/grid/divisions" => "How many small squares fit along each side of a square.",
         "/grid/extent" => "Full Sheet draws one grid across the page. Per Target gives each target its own.",
+        "/grid/edge" => "What the grid ends on at the edges of the sheet. Squares keep their exact size, so the grid may get a little smaller.",
         "/distance" => "How far away you will shoot. Every angle on the sheet is sized for this distance.",
         "/grid/style" => "How the grid is drawn: lines, dots, crosses, ticks at the edges, or nothing.",
         "/grid/major_every" => "Makes every so many squares a heavier line. 1 makes them all heavy.",
@@ -183,6 +184,7 @@ pub fn field(id: &str) -> &'static str {
         "/sheet/show_title" => "Prints the title at the top of the sheet.",
         "/sheet/show_distance" => "Prints your distance at the top of the sheet.",
         "/sheet/scale_note" => "Prints what one grid square equals at your distance.",
+        "/sheet/small_note" => "Adds the size of the small squares to the scale note.",
         "/sheet/scale_bars" => "Prints 1 in and 25 mm bars. Measure them to check that the sheet printed at the right size.",
         "/sheet/footer_note" => "Text at the bottom of the sheet.",
         "/sheet/rule_weight" => "Thickness of the line under the header.",

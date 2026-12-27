@@ -52,6 +52,7 @@ fn main() {
             commands::slide,
             commands::pick_target,
             commands::convert,
+            commands::fit_grid,
             commands::add_target,
             commands::remove_target,
             commands::reorder,

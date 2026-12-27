@@ -4,6 +4,7 @@
 //! JSON pointer inside [`Config`], so reading, typing and nudging all work the
 //! same way for every setting, and the frontend holds no unit maths.
 
+use crate::grid;
 use crate::hand;
 use crate::help;
 use crate::model::*;
@@ -143,6 +144,7 @@ const GRID: &[Spec] = &[
     f("/grid/square", "Square", Measure),
     f("/grid/divisions", "Divisions", Count),
     f("/grid/extent", "Area", Choice(GridExtent::options)),
+    f("/grid/edge", "Ends On", Choice(GridEdge::options)),
     f("/distance", "Distance", Distance),
     f("/grid/style", "Style", Choice(GridStyle::options)),
     f("/grid/major_every", "Major Every", Count),
@@ -425,6 +427,7 @@ const SHEET: &[Spec] = &[
     f("/sheet/show_distance", "Show Distance", Toggle),
     f("/sheet/title", "Title", Text),
     f("/sheet/scale_note", "Scale Note", Toggle),
+    f("/sheet/small_note", "Small Square Size", Toggle),
     f("/sheet/scale_bars", "Scale Bars", Toggle),
     f("/sheet/footer_note", "Footer", Text),
     f("/sheet/rule_weight", "Header Line", Points(50)),
@@ -657,7 +660,7 @@ pub fn panels(cfg: &Config, count: &Count) -> Panels {
     let slid = |fields| with_sliders(cfg, all, fields, count);
     Panels {
         units: fields(cfg, all, UNITS),
-        grid: slid(fields(cfg, all, GRID)),
+        grid: slid(grid_from(cfg, all)),
         paper: slid(paper_from(cfg, all)),
         options: slid(options_from(cfg, all)),
         sheet: slid(sheet_from(cfg, all)),
@@ -670,7 +673,15 @@ pub fn units(cfg: &Config) -> Vec<Field> {
     fields(cfg, &json_of(cfg), UNITS)
 }
 pub fn grid(cfg: &Config) -> Vec<Field> {
-    fields(cfg, &json_of(cfg), GRID)
+    grid_from(cfg, &json_of(cfg))
+}
+fn grid_from(cfg: &Config, all: &Value) -> Vec<Field> {
+    // A grid for each target already ends on whole squares.
+    let edge = cfg.grid.extent == GridExtent::Sheet && cfg.grid.style != GridStyle::None;
+    fields(cfg, all, GRID)
+        .into_iter()
+        .filter(|f| f.id != "/grid/edge" || edge)
+        .collect()
 }
 pub fn sheet(cfg: &Config) -> Vec<Field> {
     sheet_from(cfg, &json_of(cfg))
@@ -680,6 +691,7 @@ fn sheet_from(cfg: &Config, all: &Value) -> Vec<Field> {
     fields(cfg, all, SHEET)
         .into_iter()
         .filter(|f| cfg.tile.on || !tiled(&f.id))
+        .filter(|f| f.id != "/sheet/small_note" || cfg.sheet.scale_note)
         .collect()
 }
 pub fn card(cfg: &Config) -> Vec<Field> {
@@ -1049,6 +1061,68 @@ pub fn square_note(cfg: &Config, every: i64) -> (String, String) {
         fmt_measured(nm, cfg.distance, cfg.units.angle)
     };
     (s.format(cfg.units.length), other)
+}
+
+/// The same for the small squares inside, if there are any.
+pub fn small_note(cfg: &Config) -> Option<(String, String)> {
+    let n = grid::divisions(cfg);
+    if n == 1 || cfg.grid.style == GridStyle::None {
+        return None;
+    }
+    let s = cfg.grid.square;
+    let small = s.with_raw(s.raw() / n);
+    let nm = scaled(1, s.at(cfg.distance), n);
+    let other = match s.is_angle() {
+        true => fmt_length(nm, cfg.units.length),
+        false => fmt_measured(nm, cfg.distance, cfg.units.angle),
+    };
+    Some((small.format(cfg.units.length), other))
+}
+
+/// What a setting is called: for things on the sheet that open it.
+pub fn label(cfg: &Config, id: &str) -> String {
+    if let Some((n, _)) = spot_part(id) {
+        return format!("Target {}", n + 1);
+    }
+    if id.starts_with("/card/fields/") {
+        let n = id.split('/').nth(3).and_then(|n| n.parse::<usize>().ok());
+        let field = n.and_then(|n| cfg.card.fields.get(n));
+        return field.map_or("", |f| f.id.label()).into();
+    }
+    match id {
+        "/grid/square" => "Grid".into(),
+        "/sheet/show_title" => "Title".into(),
+        "/sheet/show_distance" => "Distance".into(),
+        _ => find(id).map_or("", |s| s.label).into(),
+    }
+}
+
+/// Make the squares go into the width of the grid `across` times, and end the
+/// grid on a line at the top and bottom too.
+pub fn fit_grid(cfg: &mut Config, across: i64) -> Result<(), String> {
+    if !(2..=10_000).contains(&across) || across % 2 != 0 {
+        return Err("Use an even number of squares".into());
+    }
+    let width = page::grid_width(cfg);
+    cfg.grid.square = grid::size_across(cfg, width, across);
+    cfg.grid.extent = GridExtent::Sheet;
+    if cfg.grid.edge == GridEdge::Cut {
+        cfg.grid.edge = GridEdge::Division;
+    }
+    cfg.clean();
+    Ok(())
+}
+
+/// Square sizes near this one that fill the width exactly, and how many there
+/// are across.
+pub fn grid_fits(cfg: &Config) -> Vec<(i64, String)> {
+    if cfg.grid.extent == GridExtent::Target || cfg.grid.style == GridStyle::None {
+        return Vec::new();
+    }
+    grid::sizes_that_fit(cfg, page::grid_width(cfg))
+        .into_iter()
+        .map(|(n, s)| (n, s.format(cfg.units.length)))
+        .collect()
 }
 
 /// Fill in a file name pattern, leaving out anything a file name can't hold.

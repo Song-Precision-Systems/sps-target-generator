@@ -2,6 +2,7 @@
 //!
 //! Positions are centrelines. Line weight never moves anything.
 
+use crate::parts::Part;
 use crate::text::{self, Font, Outline};
 use crate::units::{Nm, IN};
 use std::fmt::Write;
@@ -184,6 +185,8 @@ pub struct Scene {
     pub w: Nm,
     pub h: Nm,
     pub groups: Vec<Group>,
+    /// What on it can be clicked to change it. Never printed.
+    pub parts: Vec<Part>,
 }
 
 /// Collects shapes while a sheet is laid out.
@@ -191,6 +194,7 @@ pub struct Scene {
 pub struct Canvas {
     pub items: Vec<Item>,
     pub ink: Arc<str>,
+    pub parts: Vec<Part>,
 }
 
 pub const WHITE: &str = "#ffffff";
@@ -200,7 +204,17 @@ impl Canvas {
         Self {
             items: Vec::new(),
             ink: ink.into(),
+            parts: Vec::new(),
         }
+    }
+    /// Everything in `r` belongs to the setting `id`.
+    pub fn mark(&mut self, id: &str, at: Rect) {
+        self.parts.push(Part { id: id.into(), at });
+    }
+    /// Add all of another drawing on top.
+    pub fn take(&mut self, mut o: Canvas) {
+        self.items.append(&mut o.items);
+        self.parts.append(&mut o.parts);
     }
     fn push(&mut self, role: Role, shape: Shape, weight: u32, fill: Option<Arc<str>>) {
         self.items.push(Item {
@@ -433,6 +447,14 @@ impl Scene {
                 clip: None,
                 items,
             }],
+            parts: Vec::new(),
+        }
+    }
+
+    pub fn drawn(w: Nm, h: Nm, cv: Canvas) -> Self {
+        Self {
+            parts: cv.parts,
+            ..Self::single(w, h, cv.items)
         }
     }
 

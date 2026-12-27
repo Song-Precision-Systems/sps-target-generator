@@ -142,6 +142,15 @@ pub struct CardRow {
     help: &'static str,
 }
 
+/// Things on the page that belong to one setting.
+#[derive(Serialize)]
+pub struct Part {
+    id: String,
+    label: String,
+    /// Left, top, right and bottom of each, in inches.
+    boxes: Vec<[f64; 4]>,
+}
+
 /// Everything the window shows, rebuilt after each change.
 #[derive(Serialize)]
 pub struct View {
@@ -168,6 +177,13 @@ pub struct View {
     length_unit: String,
     render_ms: f64,
     square: (String, String),
+    /// The same for the small squares inside, if there are any.
+    small_square: Option<(String, String)>,
+    /// Squares across the grid, and down.
+    squares: [f64; 2],
+    /// How many across would fill the grid exactly, and the size they would be.
+    fits: Vec<(i64, String)>,
+    parts: Vec<Part>,
     distance: String,
     summary: String,
     /// Said when a typed number of targets doesn't fit: "3 of 5 bulls fit".
@@ -582,6 +598,19 @@ impl Session {
             t.fits.then(|| sides.map(inch))
         })
         .collect();
+        let mut parts: Vec<Part> = Vec::new();
+        for q in &shown.scene.parts {
+            let at = [q.at.x0, q.at.y0, q.at.x1, q.at.y1].map(inch);
+            match parts.iter_mut().find(|p| p.id == q.id) {
+                Some(p) => p.boxes.push(at),
+                None => parts.push(Part {
+                    label: fields::label(c, &q.id),
+                    id: q.id.clone(),
+                    boxes: vec![at],
+                }),
+            }
+        }
+        let square = c.grid.square.at(c.distance).max(1) as f64;
         let mut summary = String::new();
         let mut short = None;
         let mut styles = Vec::new();
@@ -651,6 +680,10 @@ impl Session {
             length_unit: c.units.length.label().into(),
             render_ms,
             square: fields::square_note(c, 1),
+            small_square: fields::small_note(c),
+            squares: [grid.w(), grid.h()].map(|v| v as f64 / square),
+            fits: fields::grid_fits(c),
+            parts,
             distance: fmt_distance(c.distance, c.units.distance),
             summary,
             short,
