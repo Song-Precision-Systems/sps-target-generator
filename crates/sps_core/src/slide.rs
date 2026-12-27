@@ -3,8 +3,8 @@
 //! A slider counts whole steps, and only the core knows what a step is, so
 //! wherever it stops is an exact round size and never a pixel's worth of one.
 
-use crate::fields;
 use crate::model::{ChargeUnit, Config, Style, LARGEST, MOST_ROWS};
+use crate::page;
 use crate::place::wt;
 use crate::targets::{Count, Target};
 use crate::units::{scaled, AngleUnit, DistanceUnit, LengthUnit, Nm, Size, CM, IN, MM, YD};
@@ -87,19 +87,20 @@ impl Slider {
     }
 }
 
-/// The most from `lo` to `hi` that the sheet still holds, or `hi` if nothing
-/// is. `with` makes the change, and `ok` says whether it all fits.
-fn holds(
-    cfg: &Config,
-    (lo, hi): (i64, i64),
-    with: impl Fn(&mut Config, i64),
-    ok: impl Fn(&Count, i64) -> bool,
-) -> i64 {
-    let fits = |v: i64| {
-        let mut c = cfg.clone();
+/// What is on the sheet with one setting changed by `with`, for one value after
+/// another.
+fn tried<'a>(cfg: &Config, with: impl Fn(&mut Config, i64) + 'a) -> impl FnMut(i64) -> Count + 'a {
+    let mut c = cfg.clone();
+    move |v| {
         with(&mut c, v);
-        ok(&fields::count(&c, c.style), v)
-    };
+        c.clean();
+        page::number(&c)
+    }
+}
+
+/// The most from `lo` to `hi` that the sheet still holds, or `hi` if nothing
+/// is.
+fn holds((lo, hi): (i64, i64), mut fits: impl FnMut(i64) -> bool) -> i64 {
     if lo >= hi || fits(hi) {
         return hi;
     }
@@ -112,7 +113,7 @@ fn holds(
 }
 
 /// The last that fits, where `yes` does and `no` doesn't.
-fn between(mut yes: i64, mut no: i64, fits: impl Fn(i64) -> bool) -> i64 {
+fn between(mut yes: i64, mut no: i64, mut fits: impl FnMut(i64) -> bool) -> i64 {
     while no - yes > 1 {
         let mid = yes + (no - yes) / 2;
         match fits(mid) {
@@ -220,7 +221,9 @@ pub fn size(cfg: &Config, id: &str, now: Size, start: Size, most: Most) -> Optio
                 }
             };
             let zero = id == "/options/sight/zero_dot";
-            step * holds(cfg, ends, with, |c, _| {
+            let mut on = tried(cfg, with);
+            step * holds(ends, |k| {
+                let c = on(k);
                 c.drawn > 0 && !(zero && c.short.is_some())
             })
         }
@@ -286,11 +289,8 @@ pub fn count(cfg: &Config, id: &str, now: i64) -> Option<Slider> {
             "/options/bull/count" => c.drawn >= n,
             _ => c.short.is_none(),
         };
-        let fits = |n: i64| {
-            let mut c = cfg.clone();
-            with(&mut c, n);
-            all(&fields::count(&c, c.style), n)
-        };
+        let mut on = tried(cfg, with);
+        let mut fits = |n: i64| all(&on(n), n);
         // Few fit on most sheets, so look among the small numbers first.
         let mut n = 1;
         while n < most && fits(2 * n) {
@@ -335,13 +335,29 @@ pub fn distance(cfg: &Config, id: &str, now: Nm) -> Option<Slider> {
     Slider::up_to(lo, hi, now, step)
 }
 
+/// One nudge for powder, in thousandths of a grain or gram.
+pub fn charge_step(cfg: &Config) -> i64 {
+    match cfg.options.load.unit {
+        ChargeUnit::Gr => 100,
+        ChargeUnit::G => 10,
+    }
+}
+
+/// One nudge for the step between two seating depths.
+pub fn seat_step(cfg: &Config) -> Nm {
+    match cfg.units.length {
+        LengthUnit::In => IN / 1000,
+        _ => MM / 50,
+    }
+}
+
 /// Powder, in thousandths of a grain or gram.
 pub fn charge(cfg: &Config, id: &str, now: i64) -> Option<Slider> {
     let (hi, step) = match (id, cfg.options.load.unit) {
         ("/options/load/charge_start", ChargeUnit::Gr) => (300_000, 500),
         ("/options/load/charge_start", ChargeUnit::G) => (20_000, 50),
-        (_, ChargeUnit::Gr) => (10_000, 100),
-        (_, ChargeUnit::G) => (600, 10),
+        (_, ChargeUnit::Gr) => (10_000, charge_step(cfg)),
+        (_, ChargeUnit::G) => (600, charge_step(cfg)),
     };
     Slider::up_to(0, hi, now, step)
 }
@@ -371,7 +387,7 @@ pub fn length(cfg: &Config, id: &str, now: Nm) -> Option<Slider> {
         // Deeper or longer, just as far either way.
         "/options/load/seat_step" => {
             let far = pick(IN / 20, MM);
-            Slider::up_to(-far, far, now, pick(IN / 1000, MM / 50))
+            Slider::up_to(-far, far, now, seat_step(cfg))
         }
         "/paper/width" | "/paper/height" => {
             Slider::up_to(3 * IN, LARGEST, now, pick(IN / 4, 5 * MM))

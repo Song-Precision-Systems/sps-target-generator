@@ -4,7 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { toast } from "sonner";
 import { change, host, type Changes, type UpdateStatus, type View } from "./api";
 import { still } from "./motion";
-import { isLeft, sectionOf, TITLES, type Left, type Right, type Section } from "./sections";
+import { isLeft, sectionOf, TITLES, type Left, type Right, type SectionId } from "./sections";
 
 export type Side = "left" | "right";
 type Update =
@@ -21,17 +21,18 @@ interface App {
   /** The same, showing any error as a toast. */
   act: <K extends keyof Changes>(command: K, args?: Changes[K]) => Promise<boolean>;
   edit: (id: string, value: string) => Promise<boolean>;
-  loadPreset: (name: string) => Promise<void>;
-  /** The section open on each side, and how many times one was asked for. */
+  /** The section open on each side. */
   left: Left | null;
   right: Right | null;
-  calls: number;
-  open: (s: Section) => void;
+  /** How many times Presets was asked for. */
+  presetCalls: number;
+  open: (s: SectionId) => void;
   close: (s: Side) => void;
   /** Hide both sides, or bring back what was there. */
   togglePanels: () => void;
-  /** Open the section with this setting, and point it out. */
-  goTo: (id: string) => void;
+  /** Open the section with this setting, and point it out. `focus` puts the
+      keyboard on it too. */
+  goTo: (id: string, focus?: boolean) => void;
   /** Panels lie over the sheet, one at a time. */
   narrow: boolean;
   update: Update;
@@ -48,12 +49,13 @@ interface App {
 const Context = createContext<App | null>(null);
 
 /** The part of the app that never changes: using it alone never redraws. */
-type Actions = Pick<App, "run" | "act" | "edit" | "loadPreset" | "open" | "goTo">;
+type Actions = Pick<App, "run" | "act" | "edit" | "goTo">;
 const ActionsContext = createContext<Actions | null>(null);
 
 /** The setting to point out. `seen` once it has been. */
 interface Spot {
   id: string;
+  focus: boolean;
   seen: boolean;
 }
 const SpotContext = createContext<Spot | null>(null);
@@ -72,6 +74,8 @@ export function useSpot<T extends HTMLElement>(id?: string): RefObject<T | null>
       duration: 1600,
       easing: "ease-out",
     });
+    const control = row.current.querySelector<HTMLElement>("input, button:not([tabindex='-1'])");
+    if (spot.focus) control?.focus({ preventScroll: true });
   }, [spot, id]);
   return row;
 }
@@ -104,6 +108,12 @@ export function useApp() {
   if (!app) throw new Error("useApp needs AppProvider");
   return app;
 }
+
+/** An error stays long enough to be read. */
+export const complain = (error: unknown) => toast.error(String(error), { duration: 10_000 });
+
+/** Asked for before anything is drawn, so that the window opens sooner. */
+const first = change("view");
 
 const DAY = 24 * 60 * 60 * 1000;
 const NARROW = "(width < 1100px)";
@@ -145,7 +155,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const narrow = useNarrow();
   const [wide, setWide] = useState(remembered);
   const [over, setOver] = useState(NONE);
-  const [calls, setCalls] = useState(0);
+  const [presetCalls, setPresetCalls] = useState(0);
   const [spot, setSpot] = useState<Spot | null>(null);
   const [update, setUpdate] = useState<Update>({ state: "checking" });
   const [installing, setInstalling] = useState(false);
@@ -154,12 +164,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const shown = useRef(0);
   const checks = useRef(0);
   const working = useRef(false);
+  const downloading = useRef(false);
 
   const run = useCallback<App["run"]>(async (command, args) => {
     const n = ++sent.current;
     try {
-      const next = await change(command, args);
-      if (next.notice) toast.error(next.notice);
+      const next = await (command === "view" ? first : change(command, args));
+      if (next.notice) complain(next.notice);
       // Quick typing can overlap; an older answer never replaces a newer one.
       if (n > shown.current) {
         shown.current = n;
@@ -175,7 +186,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const act = useCallback<App["act"]>(
     async (command, args) => {
       const error = await run(command, args);
-      if (error) toast.error(error);
+      if (error) complain(error);
       return !error;
     },
     [run],
@@ -184,42 +195,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const edit = useCallback((id: string, value: string) => act("edit", { id, value }), [act]);
 
   const open = useCallback(
-    (s: Section) => {
+    (s: SectionId) => {
       const part = isLeft(s) ? { left: s } : { right: s };
       if (narrow) setOver({ ...NONE, ...part });
       else setWide((now) => ({ ...now, ...part }));
-      setCalls((n) => n + 1);
+      if (s === "presets") setPresetCalls((n) => n + 1);
     },
     [narrow],
   );
   const close = useCallback(
-    (s: Side) => (narrow ? setOver : setWide)((now) => (now[s] ? { ...now, [s]: null } : now)),
+    (s: Side) => {
+      // The keyboard goes back to the button that opened it.
+      const on = document.activeElement;
+      if (on?.matches(`aside[data-side=${s}] :focus-visible`)) {
+        document.querySelector<HTMLElement>(`nav[data-side=${s}] [data-state=on]`)?.focus();
+      }
+      (narrow ? setOver : setWide)((now) => (now[s] ? { ...now, [s]: null } : now));
+    },
     [narrow],
   );
   /** What was open before both sides were hidden. */
   const hidden = useRef(OPEN);
   const togglePanels = useCallback(() => {
     const [now, set] = narrow ? [over, setOver] : [wide, setWide];
+    const was = hidden.current;
     if (now.left || now.right) {
       hidden.current = now;
       set(NONE);
-    } else set(narrow ? { ...NONE, left: hidden.current.left ?? "target" } : hidden.current);
+    } else set(narrow && was.left ? { ...NONE, left: was.left } : was);
   }, [narrow, over, wide]);
   const goTo = useCallback(
-    (id: string) => {
+    (id: string, focus = false) => {
       open(sectionOf(id));
-      setSpot({ id, seen: false });
+      setSpot({ id, focus, seen: false });
     },
     [open],
   );
   useEffect(() => localStorage.setItem(MEMORY, JSON.stringify(wide)), [wide]);
   useEffect(() => setOver(NONE), [narrow]);
   const { left, right } = narrow ? over : wide;
-
-  const loadPreset = useCallback(
-    async (name: string) => void (await act("load_preset", { name })),
-    [act],
-  );
 
   const checkUpdate = useCallback(async () => {
     const n = ++checks.current;
@@ -234,10 +248,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const installUpdate = useCallback(async () => {
     setInstalling(true);
+    downloading.current = true;
     try {
       await host.installUpdate();
     } catch (e) {
-      toast.error(String(e));
+      complain(e);
+      downloading.current = false;
       setInstalling(false);
     }
   }, []);
@@ -250,7 +266,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       await job();
     } catch (e) {
-      toast.error(String(e));
+      complain(e);
     } finally {
       working.current = false;
       setBusy(false);
@@ -288,34 +304,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const auto = view?.app.auto_check;
   const channel = view?.app.channel;
   useEffect(() => {
-    if (auto === undefined || installing) return;
+    if (auto === undefined) return;
     if (!auto) {
       checks.current++;
       setUpdate({ state: "off" });
       return;
     }
     void checkUpdate();
-    const timer = setInterval(checkUpdate, DAY);
+    // A download in progress is left alone.
+    const timer = setInterval(() => downloading.current || void checkUpdate(), DAY);
     return () => clearInterval(timer);
-  }, [auto, channel, installing, checkUpdate]);
+  }, [auto, channel, checkUpdate]);
 
   const format =
     view?.export.find((f) => f.id === "/export/format")?.value.toUpperCase() ?? "";
   const app = useMemo<App | null>(
     () =>
       view && {
-        view, run, act, edit, loadPreset, left, right, calls, open, close, togglePanels, goTo,
-        narrow, update, checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
+        view, run, act, edit, left, right, presetCalls, open, close, togglePanels, goTo, narrow, update,
+        checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
       },
     [
-      view, run, act, edit, loadPreset, left, right, calls, open, close, togglePanels, goTo, narrow,
-      update, checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
+      view, run, act, edit, left, right, presetCalls, open, close, togglePanels, goTo, narrow, update,
+      checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
     ],
   );
-  const actions = useMemo(
-    () => ({ run, act, edit, loadPreset, open, goTo }),
-    [run, act, edit, loadPreset, open, goTo],
-  );
+  const actions = useMemo(() => ({ run, act, edit, goTo }), [run, act, edit, goTo]);
   if (failed) return <p className="p-6">The app could not start: {failed}</p>;
   return (
     app && (

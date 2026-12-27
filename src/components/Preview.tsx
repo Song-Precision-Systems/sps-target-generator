@@ -1,4 +1,3 @@
-import { animate, type JSAnimation } from "animejs";
 import { cn } from "cn";
 import {
   ChevronLeft, ChevronRight, createLucideIcon, Maximize, Minus, Plus, Redo2, Ruler as RulerIcon, Undo2,
@@ -12,10 +11,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { host, type LengthUnit, type View } from "../lib/api";
-import { fadeIn, still } from "../lib/motion";
+import { fadeIn, glide, still } from "../lib/motion";
 import { useApp } from "../lib/store";
 import { clampZoom, useZoom } from "../lib/zoom";
-import { IconButton } from "./parts";
+import { IconButton } from "./Controls";
 
 const RULER = 18;
 /** Kept free around the sheet and its rulers. */
@@ -179,12 +178,17 @@ function Toolbar() {
   const { view, act } = useApp();
   const zoom = useZoom();
   const { rulers } = view.app;
-  const back = (e: Event) => e.preventDefault();
+  /** After a choice the keys go to the sheet, not back to the list. */
+  const chosen = useRef(false);
+  const choose = (go: () => void) => () => {
+    chosen.current = true;
+    go();
+  };
   return (
     <div className="line-b grid h-9 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-1">
       <div className="flex gap-1">
-        <IconButton icon={Undo2} name="Undo" keys="Ctrl Z" disabled={!view.can_undo} onClick={() => void act("history", { back: true })} />
-        <IconButton icon={Redo2} name="Redo" keys="Ctrl Y" disabled={!view.can_redo} onClick={() => void act("history", { back: false })} />
+        <IconButton icon={Undo2} name="Undo" keys="Ctrl+Z" disabled={!view.can_undo} onClick={() => void act("history", { back: true })} />
+        <IconButton icon={Redo2} name="Redo" keys="Ctrl+Y" disabled={!view.can_redo} onClick={() => void act("history", { back: false })} />
         <IconButton
           icon={RulerIcon}
           name="Rulers"
@@ -196,32 +200,38 @@ function Toolbar() {
         <IconButton
           icon={ActualSize}
           name="Actual Size"
-          keys="Ctrl 1"
+          keys="Ctrl+1"
           pressed={Math.abs(zoom.value - 1) < 0.001}
           onClick={() => zoom.to(1)}
         />
-        <IconButton icon={Minus} name="Zoom Out" keys="Ctrl -" onClick={() => zoom.by(0.8)} />
+        <IconButton icon={Minus} name="Zoom Out" keys="Ctrl+-" onClick={() => zoom.by(0.8)} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" aria-label="Zoom" className="w-16 font-normal tabular-nums">
               {Math.round(zoom.value * 100)}%
             </Button>
           </DropdownMenuTrigger>
-          {/* After a choice the keys go to the sheet, not back to this. */}
-          <DropdownMenuContent align="center" className="w-40" onCloseAutoFocus={back}>
-            <DropdownMenuItem onSelect={zoom.fit}>
+          <DropdownMenuContent
+            align="center"
+            className="w-40"
+            onCloseAutoFocus={(e) => {
+              if (chosen.current) e.preventDefault();
+              chosen.current = false;
+            }}
+          >
+            <DropdownMenuItem onSelect={choose(zoom.fit)}>
               Fit Sheet<DropdownMenuShortcut className="tracking-normal">Ctrl+0</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {SIZES.map((v) => (
-              <DropdownMenuItem key={v} className="tabular-nums" onSelect={() => zoom.to(v)}>
+              <DropdownMenuItem key={v} className="tabular-nums" onSelect={choose(() => zoom.to(v))}>
                 {v * 100}%
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <IconButton icon={Plus} name="Zoom In" keys="Ctrl =" onClick={() => zoom.by(1.25)} />
-        <IconButton icon={Maximize} name="Fit Sheet" keys="Ctrl 0" onClick={zoom.fit} />
+        <IconButton icon={Plus} name="Zoom In" keys="Ctrl+=" onClick={() => zoom.by(1.25)} />
+        <IconButton icon={Maximize} name="Fit Sheet" keys="Ctrl+0" onClick={zoom.fit} />
       </div>
       <div className="flex justify-end">
         <Pages />
@@ -231,7 +241,7 @@ function Toolbar() {
 }
 
 /** Which sheet of several is on show. */
-function Pages() {
+const Pages = memo(function Pages() {
   const { view, act } = useApp();
   if (view.pages < 2) return null;
   const go = (by: number) => void act("show_page", { page: view.page + by });
@@ -246,7 +256,7 @@ function Pages() {
       <IconButton icon={ChevronRight} name="Next Sheet" disabled={!view.svg || last} onClick={() => go(1)} />
     </span>
   );
-}
+});
 
 const UPDATE_NOTES = {
   latest: "Latest",
@@ -265,7 +275,6 @@ const Picked = memo(function Picked({ box, w, h }: { box: View["covers"][number]
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       <div
-        data-picked
         className="absolute outline-2 outline-offset-2 outline-neutral-900 outline-dashed"
         style={{ left: at(x0, w), top: at(y0, h), width: at(x1 - x0, w), height: at(y1 - y0, h) }}
       />
@@ -322,7 +331,6 @@ function Hover({ report, scale }: { report: RefObject<(h: Hit | null) => void>; 
   const [x0, y0, x1, y1] = hit.box.map((v) => v * scale) as Box;
   return (
     <div
-      data-hit={hit.id}
       className="pointer-events-none absolute z-10 rounded-[2px] outline-[1.5px] outline-offset-3 outline-neutral-900"
       style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0 }}
     >
@@ -343,7 +351,7 @@ type Report = RefObject<(c: Cursor) => void>;
 
 /** Where the pointer is on the sheet, or else how large the sheet is. The
     pointer moves often, so nothing but this is drawn again when it does. */
-function Readout({ report }: { report: Report }) {
+function PointerReadout({ report }: { report: Report }) {
   const { view } = useApp();
   const [cursor, setCursor] = useState<Cursor>(null);
   useLayoutEffect(() => {
@@ -367,7 +375,7 @@ const Link = ({ className, ...rest }: React.ComponentProps<typeof Button>) => (
   />
 );
 
-function StatusBar({ report }: { report: Report }) {
+const StatusBar = memo(function StatusBar({ report }: { report: Report }) {
   const { view, update, open, goTo } = useApp();
   const note = UPDATE_NOTES[update.state];
   return (
@@ -392,7 +400,7 @@ function StatusBar({ report }: { report: Report }) {
       )}
       <span className="flex-1" />
       <span className="shrink-0 px-2 @max-[800px]:hidden">
-        <Readout report={report} />
+        <PointerReadout report={report} />
       </span>
       <span className="shrink-0 px-2 @max-[800px]:hidden">{view.render_ms.toFixed(1)} ms</span>
       <Link onClick={() => open("updates")}>
@@ -401,7 +409,7 @@ function StatusBar({ report }: { report: Report }) {
       </Link>
     </footer>
   );
-}
+});
 
 /** Real pixels per inch of the screen the window is on. */
 function useScreenPpi() {
@@ -439,7 +447,9 @@ function useDensity() {
 }
 
 export function Preview() {
-  const { view, act, goTo, left: section } = useApp();
+  const { view, act, goTo, left: section, right: tool, narrow } = useApp();
+  /** A panel lies over the sheet: a press only closes it. */
+  const covered = narrow && !!(section || tool);
   const zoom = useZoom();
   const ppi = useScreenPpi();
   const density = useDensity();
@@ -480,7 +490,7 @@ export function Preview() {
   const now = useRef(zoom.value);
   /** Where a running zoom ends, so quick clicks add up. */
   const goal = useRef(zoom.value);
-  const moving = useRef<JSAnimation>(null);
+  const stop = useRef(() => {});
   const keep = useRef<{ x: number; y: number; fx: number; fy: number } | null>(null);
   const { set, bind } = zoom;
 
@@ -510,7 +520,7 @@ export function Preview() {
 
   const jump = useCallback(
     (to: number, atX?: number, atY?: number) => {
-      moving.current?.cancel();
+      stop.current();
       goal.current = to;
       place(to, atX, atY);
     },
@@ -519,16 +529,9 @@ export function Preview() {
   const ease = useCallback(
     (to: number) => {
       if (still()) return jump(to);
-      moving.current?.cancel();
+      stop.current();
       goal.current = to;
-      const s = { v: now.current };
-      moving.current = animate(s, {
-        v: to,
-        duration: 160,
-        ease: "outQuad",
-        onUpdate: () => place(s.v),
-        onComplete: () => place(to),
-      });
+      stop.current = glide(now.current, to, place);
     },
     [jump, place],
   );
@@ -573,8 +576,11 @@ export function Preview() {
     // Otherwise the middle button also starts the browser's own scrolling.
     const press = (e: MouseEvent) => e.button === 1 && e.preventDefault();
     const down = (e: KeyboardEvent) => {
-      const free = document.activeElement === document.body || el.contains(document.activeElement);
-      if (e.code !== "Space" || !free) return;
+      if (e.code !== "Space") return;
+      const on = document.activeElement;
+      // A button that was only clicked doesn't want the key.
+      const clicked = on instanceof HTMLButtonElement && !on.matches(":focus-visible");
+      if (on !== document.body && !el.contains(on) && !clicked) return;
       e.preventDefault();
       setSpace(true);
     };
@@ -582,13 +588,14 @@ export function Preview() {
     const away = () => setSpace(false);
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("mousedown", press);
-    addEventListener("keydown", down);
+    // Before a button that has the focus gets it.
+    addEventListener("keydown", down, true);
     addEventListener("keyup", up);
     addEventListener("blur", away);
     return () => {
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("mousedown", press);
-      removeEventListener("keydown", down);
+      removeEventListener("keydown", down, true);
       removeEventListener("keyup", up);
       removeEventListener("blur", away);
     };
@@ -625,7 +632,7 @@ export function Preview() {
         onPointerDown={(e) => {
           const a = e.currentTarget.getBoundingClientRect();
           const onBar = e.clientX - a.x >= room[0] || e.clientY - a.y >= room[1];
-          if (e.button > 1 || onBar) return;
+          if (e.button > 1 || onBar || covered) return;
           grab.current = [e.clientX, e.clientY];
           press.current = e.button === 0 && !space ? grab.current : null;
           if (!press.current) setHeld(true);

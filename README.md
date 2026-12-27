@@ -64,7 +64,7 @@ The installer needs the internet, since it always gets the newest version. It ha
 
 This part is only for developers. To use the app, just [download the installer](https://downloads.songprecisionsystems.com/target-generator).
 
-To build it yourself, you need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22 or newer, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
+To build it yourself, you need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22.12 or newer, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
 
 ```
 npm ci

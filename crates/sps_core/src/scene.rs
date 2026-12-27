@@ -207,7 +207,7 @@ impl Canvas {
             parts: Vec::new(),
         }
     }
-    /// Everything in `r` belongs to the setting `id`.
+    /// Everything in `at` belongs to the setting `id`.
     pub fn mark(&mut self, id: &str, at: Rect) {
         self.parts.push(Part { id: id.into(), at });
     }
@@ -283,12 +283,12 @@ impl Canvas {
         w
     }
     /// Text centred on `c` both ways, on a white patch so grid lines never cross it.
-    pub fn tag(&mut self, c: P, font: Font, size: Nm, tracking: i64, s: &str) {
+    pub fn tag(&mut self, c: P, font: Font, size: Nm, s: &str) {
         if s.is_empty() {
             return;
         }
         let cap = font.cap(size);
-        let w = text::width(font, size, tracking, s);
+        let w = text::width(font, size, 0, s);
         self.fill_rect(
             Role::Knockout,
             Rect::around(c, w / 2 + size * 2 / 5, cap / 2 + size * 3 / 10),
@@ -300,13 +300,13 @@ impl Canvas {
             Anchor::Middle,
             font,
             size,
-            tracking,
+            0,
             s,
         );
     }
 }
 
-/// Nanometres to user units (0.001 in), as text.
+/// Nanometres to user units (0.001 in).
 fn u(nm: Nm) -> f64 {
     (nm as f64 / 25_400.0 * 100_000.0).round() / 100_000.0
 }

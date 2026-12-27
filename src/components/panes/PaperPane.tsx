@@ -1,6 +1,6 @@
 import { useApp } from "../../lib/store";
-import { FieldRow } from "../fields";
-import { Section } from "../parts";
+import { FieldRow } from "../Fields";
+import { Section } from "../Controls";
 
 export function PaperPane() {
   const { view } = useApp();

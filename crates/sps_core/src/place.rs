@@ -148,7 +148,7 @@ impl Line {
         {
             // One step is unit / div.
             let (first, last) = (div_up(lo * div, unit), hi * div / unit);
-            if first <= last && unit > 0 {
+            if first <= last {
                 let k = ((ideal * div + unit / 2) / unit).clamp(first, last);
                 let pitch = scaled(k, unit, div) / 2 * 2;
                 // Not if the grid would leave room for more at both ends.
@@ -381,6 +381,15 @@ impl<'a> Placer<'a> {
         Some(self.cells(at, (x, 0), (y, 0), r))
     }
 
+    /// More targets than any [`pattern`](Self::pattern) could have here: at
+    /// least a pitch apart in each column, and columns half a pitch apart.
+    pub fn holds_at_most(&self, r: Reach) -> i64 {
+        let (wide, tall) = (2 * r.side, r.up + r.down);
+        let cols = 1 + 2 * (self.room.w() - wide).max(0) / (wide + GAP);
+        let rows = 1 + (self.room.h() - tall).max(0) / (tall + GAP);
+        cols * rows
+    }
+
     /// A grid of its own is centred on its target, so it needs equal room
     /// above and below.
     fn balanced(&self, mut r: Reach) -> Reach {
@@ -406,6 +415,10 @@ impl<'a> Placer<'a> {
     /// only the way the other one is farther.
     pub fn share(&self, at: &[P], r: Reach) -> Vec<Cell> {
         let (u, tall) = (self.room, r.up.max(r.down));
+        // Only a grid of its own needs to know.
+        if self.cfg.grid.extent != GridExtent::Target {
+            return at.iter().map(|&c| Cell { c, room: u }).collect();
+        }
         let room = |c: P| {
             let (mut hx, mut hy) = ((c.x - u.x0).min(u.x1 - c.x), (c.y - u.y0).min(u.y1 - c.y));
             for o in at.iter().filter(|o| **o != c) {
@@ -467,16 +480,12 @@ impl Label {
             return None;
         }
         let full = Self::half_width(&lines, size);
-        let size = if 2 * full <= room {
-            size
+        let (size, half_w) = if 2 * full <= room {
+            (size, full)
         } else {
             // Width follows size; a hair less covers rounding.
-            (size as i128 * room.max(0) as i128 / (2 * full) as i128) as Nm * 99 / 100
-        };
-        let half_w = if 2 * full <= room {
-            full
-        } else {
-            Self::half_width(&lines, size)
+            let size = (size as i128 * room.max(0) as i128 / (2 * full) as i128) as Nm * 99 / 100;
+            (size, Self::half_width(&lines, size))
         };
         (size >= 4 * PT).then_some(Self {
             half_h: Self::half_height(&lines, size),
@@ -484,6 +493,21 @@ impl Label {
             size,
             half_w,
         })
+    }
+
+    /// The longest of `texts` that fits, as large as [`even_out`](Self::even_out)
+    /// would make it. Every letter is as wide as the next in this font, so one of
+    /// each length is enough to try.
+    pub fn longest(texts: impl Iterator<Item = String>, size: Nm, room: Nm) -> Option<Self> {
+        let mut each: Vec<String> = Vec::new();
+        for t in texts {
+            if !each.iter().any(|e| e.len() == t.len()) {
+                each.push(t);
+            }
+        }
+        each.sort_by_key(|t| std::cmp::Reverse(t.len()));
+        each.into_iter()
+            .find_map(|t| Self::new(vec![t], size, room))
     }
 
     fn half_width(lines: &[String], size: Nm) -> Nm {

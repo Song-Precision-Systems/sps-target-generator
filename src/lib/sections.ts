@@ -4,9 +4,9 @@ import type { Field, View } from "./api";
 
 export type Left = "target" | "layout" | "grid" | "header" | "card" | "paper";
 export type Right = "export" | "presets" | "units" | "settings" | "updates" | "about";
-export type Section = Left | Right;
+export type SectionId = Left | Right;
 
-export const TITLES: Record<Section, string> = {
+export const TITLES: Record<SectionId, string> = {
   target: "Target",
   layout: "Layout",
   grid: "Grid",
@@ -22,18 +22,18 @@ export const TITLES: Record<Section, string> = {
 };
 
 const LEFT: string[] = ["target", "layout", "grid", "header", "card", "paper"] satisfies Left[];
-export const isLeft = (s: Section): s is Left => LEFT.includes(s);
+export const isLeft = (s: SectionId): s is Left => LEFT.includes(s);
 
 /** Looks, not places. */
 export const TEXT_AND_INK = ["/layout/numbering", "/layout/text_size", "/layout/line_weight", "/ink"];
 
 /** The section with the setting `id`. */
-export function sectionOf(id: string): Section {
+export function sectionOf(id: string): SectionId {
   if (TEXT_AND_INK.includes(id)) return "target";
   if (id === "/distance") return "grid";
   if (id === "/sheet/crop_marks") return "paper";
   const start = id.split("/")[1] ?? "";
-  const places: Record<string, Section> = {
+  const places: Record<string, SectionId> = {
     layout: "layout",
     grid: "grid",
     sheet: "header",

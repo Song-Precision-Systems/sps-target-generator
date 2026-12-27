@@ -81,7 +81,7 @@ jobs:
           '
       - run: npm ci
       - run: npm run build
-      - run: cargo test --workspace
+      - run: cargo test --locked --workspace
       - name: Build and sign
         run: npm run tauri build -- --config src-tauri/release.json
         env:

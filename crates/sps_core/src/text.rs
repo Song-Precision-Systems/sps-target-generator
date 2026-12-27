@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 
-/// Nanometres per point, rounded; used for type sizes only.
+/// Nanometres per point, rounded.
 pub const PT: Nm = 352_778;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

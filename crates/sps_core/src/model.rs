@@ -883,12 +883,14 @@ impl Config {
         if style == self.style {
             return;
         }
-        let state = |c: &Self| StyleState {
-            grid: c.grid.clone(),
-            layout: c.layout.clone(),
-            aim: c.aim.clone(),
-        };
-        self.stash.insert(self.style, state(self));
+        self.stash.insert(
+            self.style,
+            StyleState {
+                grid: std::mem::take(&mut self.grid),
+                layout: std::mem::take(&mut self.layout),
+                aim: std::mem::take(&mut self.aim),
+            },
+        );
         let next = self.stash.remove(&style).unwrap_or_else(|| {
             let mut s = StyleState::for_style(style);
             s.convert_angles(self.units.angle);
@@ -952,9 +954,9 @@ impl Config {
     fn convert_angle_unit(&mut self, unit: AngleUnit) {
         self.units.angle = unit;
         let mut s = StyleState {
-            grid: self.grid.clone(),
-            layout: self.layout.clone(),
-            aim: self.aim.clone(),
+            grid: std::mem::take(&mut self.grid),
+            layout: std::mem::take(&mut self.layout),
+            aim: std::mem::take(&mut self.aim),
         };
         s.convert_angles(unit);
         (self.grid, self.layout, self.aim) = (s.grid, s.layout, s.aim);
@@ -1205,9 +1207,7 @@ fn convert(s: &mut Size, to: AngleUnit) {
         return;
     };
     if unit == to || micro == 0 {
-        if micro == 0 {
-            *s = Size::Angle { micro, unit: to };
-        }
+        *s = Size::Angle { micro, unit: to };
         return;
     }
     let small = |u| matches!(u, AngleUnit::Moa | AngleUnit::Iphy);

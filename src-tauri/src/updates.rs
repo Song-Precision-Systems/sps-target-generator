@@ -4,6 +4,7 @@
 use crate::session::Session;
 use serde::Serialize;
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -46,6 +47,12 @@ async fn look<R: Runtime>(
         .pubkey(key)
         .endpoints(vec![url])
         .map_err(quiet)?
+        // A connection that goes silent ends, however slow a working one is.
+        .configure_client(|client| {
+            client
+                .connect_timeout(Duration::from_secs(15))
+                .read_timeout(Duration::from_secs(30))
+        })
         .build()
         .map_err(quiet)?
         .check()

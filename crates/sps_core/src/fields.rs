@@ -52,7 +52,7 @@ struct Spec {
     id: &'static str,
     label: &'static str,
     kind: Kind,
-    /// Shown behind "More".
+    /// Rarely changed.
     more: bool,
 }
 
@@ -86,6 +86,7 @@ pub struct Field {
     /// Whether arrow keys and the wheel change it.
     pub nudge: bool,
     pub options: &'static Labels,
+    #[serde(skip)]
     pub more: bool,
     /// What it does, for the info icon.
     pub help: &'static str,
@@ -93,33 +94,29 @@ pub struct Field {
     pub slide: Option<Slide>,
 }
 
-fn labelled<T: Copy>(
-    all: &[T],
-    key: fn(T) -> &'static str,
-    label: fn(T) -> &'static str,
-) -> Vec<(String, String)> {
+/// Units, by what they are called.
+fn labelled<T: Copy>(all: &[T], label: fn(T) -> &'static str) -> Vec<(String, String)> {
     all.iter()
-        .map(|&v| (key(v).into(), label(v).into()))
+        .map(|&v| (label(v).to_lowercase(), label(v).into()))
         .collect()
 }
 fn lengths() -> &'static Labels {
     use LengthUnit::*;
     static ALL: LazyLock<Vec<(String, String)>> =
-        LazyLock::new(|| labelled(&[In, Cm, Mm], LengthUnit::label, LengthUnit::label));
+        LazyLock::new(|| labelled(&[In, Cm, Mm], LengthUnit::label));
     &ALL
 }
 fn distances() -> &'static Labels {
     use DistanceUnit::*;
     static ALL: LazyLock<Vec<(String, String)>> =
-        LazyLock::new(|| labelled(&[Yd, M, Ft], DistanceUnit::label, DistanceUnit::label));
+        LazyLock::new(|| labelled(&[Yd, M, Ft], DistanceUnit::label));
     &ALL
 }
 fn angles() -> &'static Labels {
     use AngleUnit::*;
-    static ALL: LazyLock<[(String, String); 3]> = LazyLock::new(|| {
-        [Moa, Mil, Iphy].map(|u| (u.label().to_lowercase(), u.label().to_string()))
-    });
-    &*ALL
+    static ALL: LazyLock<Vec<(String, String)>> =
+        LazyLock::new(|| labelled(&[Moa, Mil, Iphy], AngleUnit::label));
+    &ALL
 }
 
 /// Every aim point, or the one all targets have.
@@ -618,7 +615,8 @@ pub fn slide(cfg: &mut Config, id: &str, to: i64) -> Result<(), String> {
 
 /// The switch for placing targets by hand.
 pub fn custom(cfg: &Config) -> Field {
-    field(cfg, &json_of(cfg), &CUSTOM, CUSTOM.id.into())
+    let all = json!({ "layout": { "custom": cfg.layout.custom } });
+    field(cfg, &all, &CUSTOM, CUSTOM.id.into())
 }
 
 /// The settings of target `n`, placed by hand.
@@ -735,7 +733,7 @@ fn options_from(cfg: &Config, all: &Value) -> Vec<Field> {
     });
     out.extend(fields(cfg, all, LAYOUT));
     // How many aim points and how far apart is most of what there is to choose
-    // here, so it is not behind "More".
+    // here, so it comes right after their size.
     if matches!(cfg.style, Style::SightIn | Style::AimGrid) {
         let (mut first, rest): (Vec<_>, Vec<_>) =
             out.into_iter().partition(|f| SPREAD.contains(&&*f.id));
@@ -825,11 +823,11 @@ fn parse(kind: Kind, input: &str, now: &Value, cfg: &Config) -> Result<Value, St
             (r, None) => json!(r.times(1000).ok_or("That number is too large")?),
             // The other unit is weighed, not relabelled: 2.7 g is 41.667 gr.
             (r, Some(UnitToken::Weight(typed))) => {
-                let same = Ratio {
-                    num: r.num * i128::from(typed),
-                    den: r.den * i128::from(cfg.options.load.unit.weight()),
-                };
-                json!(same.times(1000).ok_or("That number is too large")?)
+                let own = i128::from(cfg.options.load.unit.weight());
+                let same = r.num.checked_mul(i128::from(typed));
+                let same = same.zip(r.den.checked_mul(own));
+                let same = same.and_then(|(num, den)| Ratio { num, den }.times(1000));
+                json!(same.ok_or("That number is too large")?)
             }
             _ => return Err("Use a weight, such as 41.5 gr".into()),
         },
@@ -957,6 +955,9 @@ pub fn nudge(cfg: &mut Config, id: &str, steps: i64) -> Result<(), String> {
             };
             json!(s.with_raw(stepped(s.raw(), step, steps).max(0)))
         }
+        Length if id == "/options/load/seat_step" => {
+            json!(stepped(n, slide::seat_step(cfg), steps))
+        }
         Length => json!(stepped(n, length_step(n, cfg.units.length), steps)),
         Distance => json!(stepped(n, 10 * cfg.units.distance.nm(), steps)),
         AutoCount => match automatic(&count(cfg, cfg.style), id) {
@@ -966,7 +967,7 @@ pub fn nudge(cfg: &mut Config, id: &str, steps: i64) -> Result<(), String> {
         },
         Count => json!(n + steps),
         Points(step) | AutoPoints(step) => json!(stepped(n, step, steps).max(0)),
-        Charge => json!(stepped(n, 100, steps)),
+        Charge => json!(stepped(n, slide::charge_step(cfg), steps)),
         Speed => json!(stepped(n, 50, steps)),
         Toggle | Choice(_) | AutoChoice(_) | Text | Color => return Ok(()),
     };
@@ -999,36 +1000,27 @@ pub fn summary_counts(style: Style) -> bool {
 /// One line about a style with its current settings: "9 dots, 1 to 0.5 in".
 pub fn summary(cfg: &Config, style: Style, count: &Count) -> String {
     let start = StyleState::for_style(style);
-    let aim = match cfg.stash.get(&style) {
-        _ if style == cfg.style => &cfg.aim,
-        Some(s) => &s.aim,
-        None => &start.aim,
+    let (aim, layout) = match cfg.stash.get(&style) {
+        _ if style == cfg.style => (&cfg.aim, &cfg.layout),
+        Some(s) => (&s.aim, &s.layout),
+        None => (&start.aim, &start.layout),
     };
     let n = count.drawn;
     let o = &cfg.options;
     let u = cfg.units.length;
-    let plates = || {
-        format!(
-            "{}, {}",
-            some(n, "plate"),
-            some(count.distances, "distance")
-        )
-    };
-    let layout = match cfg.stash.get(&style) {
-        _ if style == cfg.style => &cfg.layout,
-        Some(s) => &s.layout,
-        None => &start.layout,
-    };
     match style {
         Style::SightIn => some(n, "aim point"),
         // Every dot may have a size of its own.
         Style::DotDrill if layout.custom => some(n, "dot"),
-        Style::DotDrill => format!(
-            "{}, {} to {}",
-            some(n, "dot"),
-            o.dots.largest.step_label(1, u),
-            o.dots.smallest.format(u)
-        ),
+        Style::DotDrill => {
+            let (from, to) = (o.dots.largest, o.dots.smallest);
+            // The unit once is enough if both have the same.
+            let from = match from.unit_label(u) == to.unit_label(u) {
+                true => from.step_label(1, u),
+                false => from.format(u),
+            };
+            format!("{}, {from} to {}", some(n, "dot"), to.format(u))
+        }
         Style::LoadDev => format!(
             "{}, {} ladder",
             some(n, "bull"),
@@ -1042,7 +1034,11 @@ pub fn summary(cfg: &Config, style: Style, count: &Count) -> String {
         Style::MultiBull => some(n, "bull"),
         Style::AimGrid => format!("{}, {}", some(n, "aim point"), aim.size.format(u)),
         Style::Ladder => format!("Angular rulers, {}", o.ladder.tick.format(u)),
-        Style::Steel | Style::PlateRack => plates(),
+        Style::Steel | Style::PlateRack => format!(
+            "{}, {}",
+            some(n, "plate"),
+            some(count.distances, "distance")
+        ),
         Style::Blank => "No aim points".into(),
     }
 }
@@ -1066,7 +1062,12 @@ pub fn square_note(cfg: &Config, every: i64) -> (String, String) {
 /// The same for the small squares inside, if there are any.
 pub fn small_note(cfg: &Config) -> Option<(String, String)> {
     let n = grid::divisions(cfg);
-    if n == 1 || cfg.grid.style == GridStyle::None {
+    // Dots and crosses are only where whole squares meet.
+    let lines = !matches!(
+        cfg.grid.style,
+        GridStyle::None | GridStyle::Dots | GridStyle::Crosses
+    );
+    if n == 1 || !lines {
         return None;
     }
     let s = cfg.grid.square;

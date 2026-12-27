@@ -1,8 +1,8 @@
 import { useId, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { useActions, useApp } from "../../lib/store";
-import { Choices, Readout, Row, Stack } from "../fields";
-import { Section } from "../parts";
+import { Choices, Readout, Row, Stack } from "../Fields";
+import { Section } from "../Controls";
 
 /** One size in every unit at the open target's distance. */
 function Converter() {

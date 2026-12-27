@@ -4,8 +4,8 @@ import { memo, useMemo, useState } from "react";
 import cartridges from "../../../crates/sps_core/assets/data/cartridges.json";
 import type { CardRow } from "../../lib/api";
 import { useActions, useApp, useSpot } from "../../lib/store";
-import { FieldRow, TextValue } from "../fields";
-import { Check, Info, Section } from "../parts";
+import { FieldRow, TextValue } from "../Fields";
+import { Check, Info, Section } from "../Controls";
 
 const CARTRIDGES = (
   <datalist id="cartridges">
@@ -86,7 +86,7 @@ const Item = memo(function Item({ r, before, after, drag }: {
         <Info label={r.label} text={r.help} />
       </span>
       {r.on && (
-        <div className="flex w-30 shrink-0">
+        <div className="flex w-35 shrink-0">
           <TextValue
             id={value}
             label={`${r.label} Text`}

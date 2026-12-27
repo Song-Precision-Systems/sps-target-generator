@@ -73,6 +73,14 @@ impl LengthUnit {
             Self::Mm => MM,
         }
     }
+    /// Decimal places worth showing.
+    fn places(self) -> usize {
+        match self {
+            Self::In => 4,
+            Self::Cm => 3,
+            Self::Mm => 2,
+        }
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::In => "in",
@@ -198,7 +206,7 @@ impl Size {
     /// `n` steps, as printed next to a tick ("5", "2.5").
     pub fn step_label(self, n: i64, unit: LengthUnit) -> String {
         match self {
-            Self::Length { nm } => trim((nm * n) as f64 / unit.nm() as f64, 3),
+            Self::Length { nm } => trim((nm * n) as f64 / unit.nm() as f64, unit.places().max(3)),
             Self::Angle { micro, .. } => trim((micro * n) as f64 / 1e6, 3),
         }
     }
@@ -226,23 +234,15 @@ pub fn trim(v: f64, places: usize) -> String {
 }
 
 pub fn fmt_length(nm: Nm, unit: LengthUnit) -> String {
-    let places = match unit {
-        LengthUnit::In => 4,
-        LengthUnit::Cm => 3,
-        LengthUnit::Mm => 2,
-    };
-    format!(
-        "{} {}",
-        trim(nm as f64 / unit.nm() as f64, places),
-        unit.label()
-    )
+    let v = nm as f64 / unit.nm() as f64;
+    format!("{} {}", trim(v, unit.places()), unit.label())
 }
 
 pub fn fmt_distance(nm: Nm, unit: DistanceUnit) -> String {
     format!("{} {}", trim(nm as f64 / unit.nm() as f64, 2), unit.label())
 }
 
-/// What one square equals, e.g. "0.955 MOA".
+/// A length as an angle at `distance`, such as "0.955 MOA".
 pub fn fmt_measured(length: Nm, distance: Nm, unit: AngleUnit) -> String {
     let v = unit.measure(length, distance);
     let v = if (v - v.round()).abs() < 5e-7 {
@@ -377,9 +377,13 @@ pub fn parse_quantity(input: &str) -> Result<(Ratio, Option<UnitToken>), String>
         [whole, frac] if frac.contains('/') && !frac.starts_with(['-', '+']) => decimal(whole)
             .zip(fraction(frac))
             .filter(|(w, _)| w.den == 1)
-            .map(|(w, f)| Ratio {
-                num: w.num * f.den + if w.num < 0 { -f.num } else { f.num },
-                den: f.den,
+            .and_then(|(w, f)| {
+                let part = match whole.starts_with('-') {
+                    true => -f.num,
+                    false => f.num,
+                };
+                let num = w.num.checked_mul(f.den)?.checked_add(part)?;
+                Some(Ratio { num, den: f.den })
             }),
         _ => None,
     }

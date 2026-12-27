@@ -134,9 +134,15 @@ pub fn sheet(paper: &Paper) -> Scene {
     let rule = m + HEADER_RULE;
     cv.line(Role::Header, p(m, rule), p(w - m, rule), 1000);
 
-    // Across the sheet.
-    INCH.draw(&mut cv, p(cx, m + IN), half, Side::Up);
-    METRIC.draw(&mut cv, p(cx, m + IN * 17 / 10), half, Side::Up);
+    // Across the sheet, as many as a small one has space for.
+    let mut across = Vec::new();
+    for ruler in [INCH, METRIC] {
+        let y = m + IN + across.len() as Nm * IN * 7 / 10;
+        if ruler.reach(half, Side::Up) > 0 && y < h - m - IN / 5 {
+            ruler.draw(&mut cv, p(cx, y), half, Side::Up);
+            across.push(ruler.note(half));
+        }
+    }
 
     // Down both sides, in the space that is left.
     let (top, bottom) = (m + 2 * IN, h - m - IN * 3 / 5);
@@ -150,15 +156,15 @@ pub fn sheet(paper: &Paper) -> Scene {
     if tall > IN * 5 / 4 && half > IN * 2 {
         cv.rect(Role::ScaleMm, Rect::around(c, 25 * MM, 25 * MM), 750);
         cv.rect(Role::ScaleIn, Rect::around(c, IN / 2, IN / 2), 750);
-        cv.tag(c, Font::Mono, SIZE, 0, "1 IN");
-        cv.tag(p(c.x, c.y + IN * 3 / 4), Font::Mono, SIZE, 0, "50 MM");
+        cv.tag(c, Font::Mono, SIZE, "1 IN");
+        cv.tag(p(c.x, c.y + IN * 3 / 4), Font::Mono, SIZE, "50 MM");
     }
 
-    let note = format!(
-        "ACROSS: {} AND {}. MEASURE WITH A STEEL RULE BEFORE SHOOTING",
-        INCH.note(half),
-        METRIC.note(half)
-    );
+    let across = match across.is_empty() {
+        true => String::new(),
+        false => format!("ACROSS: {}. ", across.join(" AND ")),
+    };
+    let note = format!("{across}MEASURE WITH A STEEL RULE BEFORE SHOOTING");
     let mut size = 8 * PT;
     while text::width(Font::Label, size, 0, &note) > 2 * half && size > 4 * PT {
         size -= PT / 2;

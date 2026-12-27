@@ -88,6 +88,10 @@ pub fn restore(app: &AppHandle) {
     let Some(w) = window(app) else { return };
     let read = store::read(&store::path(FILE)).ok().flatten();
     let Some(saved) = read.and_then(|v| serde_json::from_value::<Saved>(v).ok()) else {
+        // So that a window maximized right away has a size to go back to.
+        if let Ok(mut now) = app.state::<Place>().now.lock() {
+            *now = measure(&w, false);
+        }
         return;
     };
     let monitors = w.available_monitors().unwrap_or_default();
@@ -136,11 +140,14 @@ pub fn look_later(app: &AppHandle) {
 pub fn look(app: &AppHandle) {
     let place = app.state::<Place>();
     let Some(w) = window(app) else { return };
-    // Minimized, it stays what it was before.
-    if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(true) {
+    if !w.is_visible().unwrap_or(false) {
         return;
     }
     place.changed.store(false, Ordering::Relaxed);
+    // Minimized, it stays what it was before.
+    if w.is_minimized().unwrap_or(true) {
+        return;
+    }
     let Ok(mut now) = place.now.lock() else {
         return;
     };

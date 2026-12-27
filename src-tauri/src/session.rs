@@ -557,7 +557,7 @@ impl Session {
     pub fn file_name(&self, shown: Shown) -> String {
         let c = &self.config;
         let shown = match shown {
-            Shown::Calibration => shown.label(),
+            Shown::Calibration => "Calibration",
             Shown::Target => c.style.label(),
         };
         fields::file_name(

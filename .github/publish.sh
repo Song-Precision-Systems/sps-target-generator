@@ -50,6 +50,6 @@ esac
 gh release download installer --pattern latest.json --output "$out/stable.json" --clobber
 gh release view beta --json assets --jq '.assets[].name' | tr -d '\r' | while read -r old; do
   if [ "$old" != latest.json ] && ! grep -qF "/$old\"" "$out/latest.json" "$out/stable.json"; then
-    gh release delete-asset beta "$old" --yes < /dev/null
+    gh release delete-asset beta "$old" --yes < /dev/null || echo "::warning::$old was not removed"
   fi
 done

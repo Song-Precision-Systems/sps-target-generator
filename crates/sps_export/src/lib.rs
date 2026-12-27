@@ -216,7 +216,7 @@ impl Raster {
     }
 
     /// Rows `y..y + rows` as blue, green, red bytes, each row padded to 4 bytes.
-    pub fn bgr(&self, y: u32, rows: u32) -> Result<Vec<u8>> {
+    fn bgr(&self, y: u32, rows: u32) -> Result<Vec<u8>> {
         let mut map = tiny_skia::Pixmap::new(self.width, rows).ok_or("That page is too large")?;
         map.fill(tiny_skia::Color::WHITE);
         resvg::render(

@@ -13,7 +13,6 @@ import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "cn";
 
 /** The small (i) that says what something does. Not a tab stop, so Tab still
     goes from one value to the next. */
@@ -26,7 +25,6 @@ export const Info = memo(function Info({ label, text }: { label: string; text: s
           variant="ghost"
           size="icon-xs"
           tabIndex={-1}
-          data-info
           aria-label={`About ${label}`}
           // Pressing it shows the text too, and leaves the cursor where it was.
           onPointerDown={(e) => e.preventDefault()}
@@ -42,13 +40,13 @@ export const Info = memo(function Info({ label, text }: { label: string; text: s
   );
 });
 
-type Side = ComponentProps<typeof TooltipContent>["side"];
+type TipSide = ComponentProps<typeof TooltipContent>["side"];
 
 /** A name, and perhaps its keys, under the pointer. */
 export function Tip({ text, keys, side = "bottom", children }: {
   text: string;
   keys?: string;
-  side?: Side;
+  side?: TipSide;
   children: ReactNode;
 }) {
   return (
@@ -63,17 +61,17 @@ export function Tip({ text, keys, side = "bottom", children }: {
 }
 
 /** An icon with its name in a tooltip: a Toggle if it can be on, otherwise a Button. */
-export function IconButton({ icon: Icon, name, keys, side, pressed, className, ...rest }: {
+export function IconButton({ icon: Icon, name, keys, side, pressed, ...rest }: {
   icon: LucideIcon;
   name: string;
   keys?: string;
-  side?: Side;
+  side?: TipSide;
   pressed?: boolean;
-} & Omit<ComponentProps<"button">, "name">) {
+} & Omit<ComponentProps<"button">, "name" | "className">) {
   return (
     <Tip text={name} keys={keys} side={side}>
       {/* Keeps the tooltip's own state off the toggle, and works while the button is off. */}
-      <span className={cn("inline-flex", className)}>
+      <span className="inline-flex">
         {pressed === undefined ? (
           <Button variant="ghost" size="icon" aria-label={name} {...rest}>
             <Icon />
@@ -115,10 +113,10 @@ export function Segmented({ label, value, options, onChange }: {
       aria-label={label}
       value={value}
       onValueChange={(v) => v && onChange(v)}
-      className="w-full"
+      className="grid w-full auto-cols-fr grid-flow-col"
     >
       {options.map(([key, text]) => (
-        <ToggleGroupItem key={key} value={key} className="flex-1">
+        <ToggleGroupItem key={key} value={key}>
           {text}
         </ToggleGroupItem>
       ))}
@@ -202,13 +200,19 @@ export function ValueSlider({ label, text, min, max, at, onSlide, onDone }: {
       max={long ? TRACK : max}
       step={1}
       style={both ? (fill as CSSProperties) : undefined}
-      className={cn(both && "[&_[data-slot=slider-range]]:left-(--from)! [&_[data-slot=slider-range]]:right-(--to)!")}
+      className={
+        both
+          ? "[&_[data-slot=slider-range]]:left-(--from)! [&_[data-slot=slider-range]]:right-(--to)!"
+          : undefined
+      }
       value={[long ? Math.sqrt((at - min) / (max - min)) * TRACK : at]}
       onKeyDown={press}
       onValueChange={([to]) => {
         if (to !== undefined) onSlide(long ? Math.round(min + (max - min) * (to / TRACK) ** 2) : to);
       }}
       onValueCommit={onDone}
+      // A drag that ends where it began commits nothing.
+      onLostPointerCapture={onDone}
     />
   );
 }

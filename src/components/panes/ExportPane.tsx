@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { FieldDescription } from "@/components/ui/field";
 import { useApp } from "../../lib/store";
-import { Choices, FieldRow } from "../fields";
-import { Section } from "../parts";
+import { Choices, FieldRow } from "../Fields";
+import { Section } from "../Controls";
 
 export function ExportPane() {
   const { view, exportSheet, print, busy, format } = useApp();
@@ -12,9 +12,7 @@ export function ExportPane() {
   return (
     <>
       <Section title="File">
-        {choice && (
-          <Choices field={choice} label={choice.label} />
-        )}
+        {choice && <Choices field={choice} label={choice.label} />}
         {rest.map((f) => (
           <FieldRow key={f.id} field={f} />
         ))}

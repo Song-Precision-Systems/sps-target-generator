@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { FieldDescription } from "@/components/ui/field";
 import { useApp } from "../../lib/store";
-import { Section } from "../parts";
+import { Section } from "../Controls";
 
 export function UpdatesPane() {
   const { view, update, close, installing, checkUpdate, installUpdate } = useApp();
@@ -20,7 +20,9 @@ export function UpdatesPane() {
           <p className="tabular-nums">
             v{view.version} to v{update.version}
           </p>
-          <FieldDescription className="whitespace-pre-wrap select-text">{update.notes}</FieldDescription>
+          {update.notes && (
+            <FieldDescription className="whitespace-pre-wrap select-text">{update.notes}</FieldDescription>
+          )}
           <div className="flex flex-col gap-2">
             <Button onClick={() => installUpdate()} disabled={installing}>
               {installing ? "Downloading" : "Install and Restart"}
@@ -32,7 +34,7 @@ export function UpdatesPane() {
         </>
       ) : (
         <>
-          <FieldDescription>{text}</FieldDescription>
+          <FieldDescription role="status">{text}</FieldDescription>
           {update.state !== "unset" && (
             <Button variant="outline" onClick={() => checkUpdate()} disabled={update.state === "checking"}>
               Check for Updates

@@ -36,7 +36,7 @@ fn setting(cfg: &Config, role: Role) -> Option<&'static str> {
         (Role::Label, PlateRack) => "/options/rack/labels",
         // The rest of these is one part for each target.
         _ if cfg.style.has_spots() => return None,
-        (Role::Aim | Role::Dot, _) => "/aim/shape",
+        (Role::Aim, _) => "/aim/shape",
         (Role::Tick, TallTarget) => "/options/tall/tick",
         (Role::TrackLine, TallTarget) => "/options/tall/line_weight",
         (Role::Tick, Ladder) => "/options/ladder/tick",

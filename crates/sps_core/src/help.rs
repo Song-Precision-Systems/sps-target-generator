@@ -94,7 +94,7 @@ pub fn field(id: &str) -> &'static str {
         "/layout/auto_centre" => "Centers the targets on the sheet. Turn it off to move them yourself.",
         "/layout/offset_x" => "Moves the targets right. A minus number moves them left.",
         "/layout/offset_y" => "Moves the targets down. A minus number moves them up.",
-        "/layout/numbering" => "Prints a number beside each target.",
+        "/layout/numbering" => "Prints a number above or below each target.",
         "/layout/line_weight" => "Thickness of the target's own lines, such as rings and ticks.",
         "/layout/text_size" => "Size of the labels printed on the target.",
 
@@ -106,7 +106,7 @@ pub fn field(id: &str) -> &'static str {
         "/ink" => "Color of everything except the grid, such as #000000.",
 
         "/options/sight/fill" => "Fills the sheet with aim points. Off prints just one.",
-        "/options/sight/cross" => "Draws heavier lines through the center of the sheet.",
+        "/options/sight/cross" => "Draws heavier lines through the center of the sheet, or of each target's own grid.",
         "/options/sight/cross_weight" => "Thickness of the center cross.",
 
         "/options/sight/zero" => "Aim at the center and hit this dot to be zeroed farther out. Set Distance to how far away this sheet will be.",
@@ -187,7 +187,7 @@ pub fn field(id: &str) -> &'static str {
         "/sheet/small_note" => "Adds the size of the small squares to the scale note.",
         "/sheet/scale_bars" => "Prints 1 in and 25 mm bars. Measure them to check that the sheet printed at the right size.",
         "/sheet/footer_note" => "Text at the bottom of the sheet.",
-        "/sheet/rule_weight" => "Thickness of the line under the header.",
+        "/sheet/rule_weight" => "Thickness of the line under the header. Scale bars, crop marks and alignment marks get thinner with it.",
         "/sheet/crop_marks" => "Adds corner marks that show where to trim.",
 
         "/tile/on" => "Splits one large target across several sheets that you tape together.",

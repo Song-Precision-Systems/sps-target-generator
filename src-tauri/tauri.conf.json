@@ -39,7 +39,7 @@
     "homepage": "https://songprecisionsystems.com",
     "category": "Utility",
     "shortDescription": "Printable precision rifle targets",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "icon": ["icons/32x32.png", "icons/icon.icns", "icons/icon.ico"],
     "resources": {
       "../LICENSE": "License.txt",
       "../crates/sps_core/assets/fonts/OFL.txt": "Font Licenses.txt"

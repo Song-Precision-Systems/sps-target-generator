@@ -10,23 +10,23 @@ use crate::scene::{p, Anchor, Canvas, Rect, Role};
 use crate::text::{self, Font, PT};
 use crate::units::{fmt_distance, scaled, Nm};
 
-pub const UNITS: i64 = 6;
+const UNITS: i64 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cell {
-    pub id: FieldId,
-    pub start: i64,
-    pub span: i64,
+struct Cell {
+    id: FieldId,
+    start: i64,
+    span: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub cells: Vec<Cell>,
+struct Row {
+    cells: Vec<Cell>,
     /// A row holding nothing but Notes, printed taller.
-    pub notes_only: bool,
+    notes_only: bool,
 }
 
-pub fn pack(fields: &[FieldId]) -> Vec<Row> {
+fn pack(fields: &[FieldId]) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let mut cells: Vec<Cell> = Vec::new();
     let mut used = 0;

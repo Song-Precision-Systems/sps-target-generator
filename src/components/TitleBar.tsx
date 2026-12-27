@@ -3,7 +3,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { cn } from "cn";
 import { Copy, Minus, SearchIcon, Square, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut,
@@ -16,21 +15,23 @@ import {
 import mark from "../assets/mark.svg";
 import { host } from "../lib/api";
 import { allFields, sectionOf, TITLES } from "../lib/sections";
-import { useApp } from "../lib/store";
+import { complain, useApp } from "../lib/store";
 import { useZoomMoves } from "../lib/zoom";
 
 interface Action {
   name: string;
   keys?: string;
   off?: boolean;
+  /** Its keys work without leaving the text box one is in. */
+  stay?: boolean;
   go: () => void;
 }
-type Entry = Action | "-";
+type MenuEntry = Action | "-";
 
 /** Every command, once: the menus, the search box and the shortcuts share it. */
-function useMenus(): [string, Entry[]][] {
+function useMenus(): [string, MenuEntry[]][] {
   const {
-    view, act, edit, loadPreset, open, left, right, togglePanels, busy, exportSheet, print, checkUpdate,
+    view, act, edit, open, left, right, togglePanels, busy, exportSheet, print, checkUpdate,
   } = useApp();
   const panels = !!(left || right);
   const zoom = useZoomMoves();
@@ -39,7 +40,7 @@ function useMenus(): [string, Entry[]][] {
   const shows = (id: string) => view.sheet.find((f) => f.id === id)?.value === "true";
   const name = shows("/sheet/show_title");
   const distance = shows("/sheet/show_distance");
-  const make = (): [string, Entry[]][] => [
+  const make = (): [string, MenuEntry[]][] => [
     [
       "File",
       [
@@ -60,12 +61,14 @@ function useMenus(): [string, Entry[]][] {
           name: "Undo",
           keys: "Ctrl+Z",
           off: !can_undo,
+          stay: true,
           go: () => void act("history", { back: true }),
         },
         {
           name: "Redo",
           keys: "Ctrl+Y",
           off: !can_redo,
+          stay: true,
           go: () => void act("history", { back: false }),
         },
       ],
@@ -73,10 +76,10 @@ function useMenus(): [string, Entry[]][] {
     [
       "View",
       [
-        { name: "Zoom In", keys: "Ctrl+=", go: () => zoom.by(1.25) },
-        { name: "Zoom Out", keys: "Ctrl+-", go: () => zoom.by(0.8) },
-        { name: "Actual Size", keys: "Ctrl+1", go: () => zoom.to(1) },
-        { name: "Fit Sheet", keys: "Ctrl+0", go: zoom.fit },
+        { name: "Zoom In", keys: "Ctrl+=", stay: true, go: () => zoom.by(1.25) },
+        { name: "Zoom Out", keys: "Ctrl+-", stay: true, go: () => zoom.by(0.8) },
+        { name: "Actual Size", keys: "Ctrl+1", stay: true, go: () => zoom.to(1) },
+        { name: "Fit Sheet", keys: "Ctrl+0", stay: true, go: zoom.fit },
         "-",
         { name: panels ? "Hide Panels" : "Show Panels", keys: "Ctrl+B", go: togglePanels },
         {
@@ -99,7 +102,7 @@ function useMenus(): [string, Entry[]][] {
       [
         ...[...built_in, ...presets].map((name) => ({
           name,
-          go: () => void loadPreset(name),
+          go: () => void act("load_preset", { name }),
         })),
         "-",
         { name: "Manage Presets", go: () => open("presets") },
@@ -112,27 +115,31 @@ function useMenus(): [string, Entry[]][] {
         { name: "Print Calibration Sheet", off: busy, go: () => print(true) },
         "-",
         { name: "Check for Updates", go: () => (open("updates"), checkUpdate()) },
-        { name: "Visit Website", go: () => void host.openWebsite().catch((e) => toast.error(String(e))) },
+        { name: "Visit Website", go: () => void host.openWebsite().catch(complain) },
         { name: "About", go: () => open("about") },
       ],
     ],
   ];
   // Only made again when something in it is different.
   return useMemo(make, [
-    act, edit, loadPreset, open, panels, togglePanels, busy, exportSheet, print, checkUpdate, zoom,
-    can_undo, can_redo, built_in, presets, rulers, name, distance,
+    act, edit, open, panels, togglePanels, busy, exportSheet, print, checkUpdate, zoom, can_undo,
+    can_redo, built_in, presets, rulers, name, distance,
   ]);
 }
 
 /** Keys the browser would use for itself: find, reload, caret browsing. */
 const BROWSER_KEYS = ["F3", "F5", "F7"];
 
-function useShortcuts(menus: [string, Entry[]][], setSearch: (open: boolean) => void) {
+function useShortcuts(menus: [string, MenuEntry[]][], setSearch: (open: boolean) => void) {
   const latest = useRef({ menus, setSearch });
   latest.current = { menus, setSearch };
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (BROWSER_KEYS.includes(e.key)) e.preventDefault();
+      if (e.key === "F10") {
+        e.preventDefault();
+        document.querySelector<HTMLElement>("[data-slot=menubar-trigger]")?.focus();
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key === "+" ? "=" : e.key.toLowerCase();
       const input = e.target instanceof HTMLInputElement ? e.target : null;
@@ -143,14 +150,14 @@ function useShortcuts(menus: [string, Entry[]][], setSearch: (open: boolean) => 
         .flatMap(([, entries]) => entries)
         .find((a) => a !== "-" && a.keys === keys);
       // The browser's own reload, find and so on have no place here.
-      if (action || "kfgjoruw".includes(key)) e.preventDefault();
+      if (action || "kfgjoruw".includes(key) || (key === "a" && !input)) e.preventDefault();
       // An open menu or list has the keyboard until it closes.
       const lists = "[data-radix-popper-content-wrapper]:not(:has([data-slot=tooltip-content]))";
-      if (document.querySelector(lists)) return;
+      if (document.querySelector(`${lists}, [data-slot=select-content]`)) return;
       if (key === "k") return latest.current.setSearch(true);
       if (!action || action === "-") return;
       latest.current.setSearch(false);
-      input?.blur();
+      if (!action.stay) input?.blur();
       if (!action.off) action.go();
     };
     addEventListener("keydown", down);
@@ -158,16 +165,74 @@ function useShortcuts(menus: [string, Entry[]][], setSearch: (open: boolean) => 
   }, []);
 }
 
+/** Everything that can be found. Only made while the search box is open. */
+function SearchList({ menus, close }: { menus: [string, MenuEntry[]][]; close: () => void }) {
+  const { view, edit, open, goTo } = useApp();
+  const pick = (go: () => void) => () => {
+    close();
+    go();
+  };
+  return (
+    <Command
+      loop
+      filter={(value, search) => (value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}
+      label="Search commands"
+    >
+      <CommandInput placeholder="Search" />
+      <CommandList className="max-h-[50vh]">
+        <CommandEmpty>No Matches</CommandEmpty>
+        <CommandGroup heading="Target">
+          {view.styles.map((s) => (
+            <CommandItem
+              key={s.key}
+              value={`target ${s.label}`}
+              onSelect={pick(() => (open("target"), void edit("/style", s.key)))}
+            >
+              {s.label}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+        <CommandGroup heading="Settings">
+          {allFields(view).map((f) => {
+            const place = TITLES[sectionOf(f.id)];
+            return (
+              <CommandItem
+                key={f.id}
+                value={`setting ${place} ${f.label}`}
+                onSelect={pick(() => goTo(f.id, true))}
+              >
+                {f.label}
+                <CommandShortcut className="tracking-normal">{place}</CommandShortcut>
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+        {menus.map(([title, entries]) => (
+          <CommandGroup key={title} heading={title}>
+            {entries.map(
+              (a) =>
+                a !== "-" &&
+                !a.off && (
+                  <CommandItem key={a.name} value={`${title} ${a.name}`} onSelect={pick(a.go)}>
+                    {a.name}
+                    <CommandShortcut className="tracking-normal">{a.keys}</CommandShortcut>
+                  </CommandItem>
+                ),
+            )}
+          </CommandGroup>
+        ))}
+      </CommandList>
+    </Command>
+  );
+}
+
 function Search({ menus, open, setOpen }: {
-  menus: [string, Entry[]][];
+  menus: [string, MenuEntry[]][];
   open: boolean;
   setOpen: (o: boolean) => void;
 }) {
-  const { view, edit, open: show, goTo } = useApp();
-  const pick = (go: () => void) => () => {
-    setOpen(false);
-    go();
-  };
+  /** What had the keyboard before. */
+  const from = useRef<Element | null>(null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -178,67 +243,23 @@ function Search({ menus, open, setOpen }: {
         >
           <SearchIcon />
           <span className="flex-1 text-left max-[899px]:hidden">Search</span>
-          <Kbd className="max-[899px]:hidden">Ctrl K</Kbd>
+          <Kbd className="max-[899px]:hidden">Ctrl+K</Kbd>
         </Button>
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
+        onOpenAutoFocus={() => (from.current = document.activeElement)}
         // A command that moved the focus keeps it.
-        onCloseAutoFocus={(e) => document.activeElement instanceof HTMLInputElement && e.preventDefault()}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          const moved = document.activeElement !== document.body;
+          if (!moved && from.current instanceof HTMLElement) from.current.focus();
+        }}
         className="top-1/5 translate-y-0 overflow-hidden rounded-xl! p-0"
       >
         <DialogTitle className="sr-only">Search</DialogTitle>
         <DialogDescription className="sr-only">Settings, commands and presets</DialogDescription>
-        <Command
-          loop
-          filter={(value, search) => (value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}
-          label="Search commands"
-        >
-          <CommandInput placeholder="Search" />
-          <CommandList className="max-h-[50vh]">
-            <CommandEmpty>No Matches</CommandEmpty>
-            <CommandGroup heading="Target">
-              {view.styles.map((s) => (
-                <CommandItem
-                  key={s.key}
-                  value={`target ${s.label}`}
-                  onSelect={pick(() => (show("target"), void edit("/style", s.key)))}
-                >
-                  {s.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            <CommandGroup heading="Settings">
-              {allFields(view).map((f) => {
-                const place = TITLES[sectionOf(f.id)];
-                return (
-                  <CommandItem
-                    key={f.id}
-                    value={`setting ${place} ${f.label}`}
-                    onSelect={pick(() => goTo(f.id))}
-                  >
-                    {f.label}
-                    <CommandShortcut className="tracking-normal">{place}</CommandShortcut>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            {menus.map(([title, entries]) => (
-              <CommandGroup key={title} heading={title}>
-                {entries.map(
-                  (a) =>
-                    a !== "-" &&
-                    !a.off && (
-                      <CommandItem key={a.name} value={`${title} ${a.name}`} onSelect={pick(a.go)}>
-                        {a.name}
-                        <CommandShortcut className="tracking-normal">{a.keys}</CommandShortcut>
-                      </CommandItem>
-                    ),
-                )}
-              </CommandGroup>
-            ))}
-          </CommandList>
-        </Command>
+        <SearchList menus={menus} close={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -310,7 +331,7 @@ function WindowButtons() {
   );
 }
 
-const Menus = memo(function Menus({ menus }: { menus: [string, Entry[]][] }) {
+const Menus = memo(function Menus({ menus }: { menus: [string, MenuEntry[]][] }) {
   return (
     <Menubar className="h-7 shrink-0 gap-0 border-0 bg-transparent p-0" aria-label="Menu">
       {menus.map(([title, entries]) => (
@@ -319,7 +340,7 @@ const Menus = memo(function Menus({ menus }: { menus: [string, Entry[]][] }) {
             {title}
           </MenubarTrigger>
           <MenubarContent
-            className="min-w-52"
+            className="max-h-(--radix-menubar-content-available-height) min-w-52 overflow-y-auto"
             // A command that moved the focus keeps it.
             onCloseAutoFocus={(e) =>
               document.activeElement instanceof HTMLInputElement && e.preventDefault()

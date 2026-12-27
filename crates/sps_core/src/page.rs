@@ -8,9 +8,10 @@ use crate::model::{Config, FieldId, GridStyle};
 use crate::parts::Part;
 use crate::place::wt;
 use crate::scene::{p, Anchor, Canvas, Group, Item, Rect, Role, Scene};
-use crate::targets::{self, Count};
+use crate::targets::{self, Count, Want};
 use crate::text::{self, Font, PT};
 use crate::units::{fmt_distance, Nm, IN, MM};
+use std::borrow::Cow;
 
 const HEADER: Nm = IN / 2;
 const FOOTER: Nm = IN / 2;
@@ -42,6 +43,15 @@ fn inside(cfg: &Config, marks: &mut Canvas) -> Rect {
 
 /// How many targets one sheet holds, as [`pages`] draws them.
 pub fn count(cfg: &Config) -> Count {
+    counted(cfg, Want::Count)
+}
+
+/// Only the numbers in it, which takes much less time.
+pub fn number(cfg: &Config) -> Count {
+    counted(cfg, Want::Number)
+}
+
+fn counted(cfg: &Config, want: Want) -> Count {
     let mut body = inside(cfg, &mut Canvas::new(&cfg.ink));
     if cfg.tile.on {
         body = Tiling::new(cfg, body).all;
@@ -49,7 +59,7 @@ pub fn count(cfg: &Config) -> Count {
         body = grid::snug(cfg, body);
         body.y1 -= Footer::new(cfg, body, "").height();
     }
-    targets::count(cfg, share_out(cfg, body).0)
+    targets::count(cfg, share_out(cfg, body).0, want)
 }
 
 /// Every page of one target, and how many targets they show; `ladder` counts
@@ -109,26 +119,27 @@ fn compose(cv: &mut Canvas, cfg: &Config, r: Rect, today: &str, ladder: i64) -> 
 }
 
 /// The target's part of `r`, and the settings with the card fields that fit.
-fn share_out(cfg: &Config, mut r: Rect) -> (Rect, Config) {
+fn share_out(cfg: &Config, mut r: Rect) -> (Rect, Cow<'_, Config>) {
     if has_header(r) {
         r.y0 += HEADER;
     }
     // The target always keeps some room: card fields that would take it are
     // left out, last ones first.
     let least = (2 * IN).min(r.h() * 3 / 4);
-    let mut card = cfg.clone();
-    while card::height(&card) > 0 && card::height(&card) + CARD_GAP + least > r.h() {
+    let mut card = Cow::Borrowed(cfg);
+    let mut height = card::height(&card);
+    while height > 0 && height + CARD_GAP + least > r.h() {
         let fields = card::card_fields(&card);
         let last = fields
             .iter()
             .find(|f| **f == FieldId::Notes)
             .or(fields.last());
-        match last.and_then(|id| card.card.field_mut(*id)) {
+        match last.and_then(|id| card.to_mut().card.field_mut(*id)) {
             Some(f) => f.on = false,
             None => break,
         }
+        height = card::height(&card);
     }
-    let height = card::height(&card);
     if height > 0 {
         r.y1 -= height + CARD_GAP;
     }
@@ -269,13 +280,11 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
         }
     }
     parts.iter().for_each(|(id, at)| cv.mark(id, *at));
-    if s.rule_weight > 0 {
-        let at = Rect {
-            y0: rule,
-            ..line(r.x0, r.x1)
-        };
-        cv.mark("/sheet/rule_weight", at);
-    }
+    let at = Rect {
+        y0: rule,
+        ..line(r.x0, r.x1)
+    };
+    cv.mark("/sheet/rule_weight", at);
     cv.line(Role::Header, p(r.x0, rule), p(r.x1, rule), s.rule_weight);
 }
 

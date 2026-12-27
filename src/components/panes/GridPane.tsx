@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import { useActions, useApp } from "../../lib/store";
-import { Choices, FieldRow, Readout, Row, Stack } from "../fields";
-import { Section } from "../parts";
+import { Choices, FieldRow, Readout, Row, Stack } from "../Fields";
+import { Section } from "../Controls";
 
 const SIZE = ["/grid/square", "/grid/divisions"];
 const EDGES = ["/grid/extent", "/grid/edge"];
@@ -20,10 +20,10 @@ export function GridPane() {
     <>
       <Section title="Squares">
         {square && <FieldRow field={square} />}
-        <Row label="Scale to Angle" help="Sets the grid square to an exact angle at your distance." narrow>
-          <span className="flex gap-1">
+        <Row label="Scale to Angle" help="Sets the grid square to an exact angle at your distance.">
+          <span className="grid w-full grid-cols-2 gap-1">
             {view.angle_squares.map((v) => (
-              <Button key={v} variant="outline" className="tabular-nums" onClick={() => void edit("/grid/square", v)}>
+              <Button key={v} variant="outline" className="px-1 tabular-nums" onClick={() => void edit("/grid/square", v)}>
                 {v}
               </Button>
             ))}
@@ -44,7 +44,7 @@ export function GridPane() {
             label="Fill the Width"
             help="Changes the square size so that whole squares reach from side to side with nothing cut off."
           >
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-2">
               {view.fits.map(([n, size]) => (
                 <Toggle
                   key={n}

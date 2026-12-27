@@ -19,9 +19,11 @@ function Shell() {
     void document.fonts.ready.then(host.ready);
   }, []);
   useEffect(() => {
-    // Escape closes the tool that is open, or whatever lies over the sheet.
+    // Escape leaves a text box, then closes the tool that is open, or whatever
+    // lies over the sheet.
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.target instanceof HTMLInputElement) return e.target.blur();
       close("right");
       if (narrow) close("left");
     };
@@ -47,7 +49,6 @@ function Shell() {
         <Panel side="right" />
         <Rail side="right" />
       </div>
-      <Toaster theme="dark" position="bottom-center" offset={44} />
     </div>
   );
 }
@@ -55,6 +56,14 @@ function Shell() {
 addEventListener("contextmenu", (e) => {
   if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
 });
+// A file dropped on the window would open in place of the app.
+for (const type of ["dragover", "drop"] as const) {
+  addEventListener(type, (e) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "none";
+  });
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -65,5 +74,6 @@ createRoot(document.getElementById("root")!).render(
         </TooltipProvider>
       </ZoomProvider>
     </AppProvider>
+    <Toaster theme="dark" position="bottom-center" offset={44} />
   </StrictMode>,
 );

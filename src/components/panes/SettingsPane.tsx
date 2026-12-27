@@ -4,14 +4,15 @@ import { Button } from "@/components/ui/button";
 import { FieldDescription } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { useApp } from "../../lib/store";
-import { Row, Stack } from "../fields";
-import { Section, Segmented } from "../parts";
+import { Row, Stack } from "../Fields";
+import { Section, Segmented } from "../Controls";
 
 export function SettingsPane() {
   const { view, act, checkUpdate, open } = useApp();
   const id = useId();
   const rulers = useId();
-  const [asking, setAsking] = useState(false);
+  // Null until it is asked once: then the keyboard comes back to the button.
+  const [asking, setAsking] = useState<boolean | null>(null);
   const reset = async () => {
     setAsking(false);
     if (await act("reset")) toast("Settings Reset");
@@ -34,7 +35,7 @@ export function SettingsPane() {
         </Row>
       </Section>
       <Section title="Updates">
-        <Row label="Check Automatically" help="Looks for a new version when the app starts." htmlFor={id} narrow>
+        <Row label="Check Automatically" help="Looks for a new version when the app starts and once a day." htmlFor={id} narrow>
           <Switch
             id={id}
             aria-label="Check Automatically"
@@ -61,13 +62,20 @@ export function SettingsPane() {
         {asking ? (
           <>
             <FieldDescription>The open target resets too. Presets stay.</FieldDescription>
-            <div className="grid grid-cols-2 gap-2">
+            <div
+              className="grid grid-cols-2 gap-2"
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                setAsking(false);
+              }}
+            >
               <Button onClick={() => void reset()}>Reset</Button>
-              <Button variant="outline" onClick={() => setAsking(false)}>Cancel</Button>
+              <Button variant="outline" autoFocus onClick={() => setAsking(false)}>Cancel</Button>
             </div>
           </>
         ) : (
-          <Button variant="outline" onClick={() => setAsking(true)}>
+          <Button variant="outline" autoFocus={asking === false} onClick={() => setAsking(true)}>
             Reset Settings to Default
           </Button>
         )}

@@ -1,5 +1,6 @@
-//! The one place that turns settings into printed pages. The preview, every
-//! export and printing all call [`build`], so they can never disagree.
+//! The one place that turns settings into printed pages. The preview uses
+//! [`build_page`], and every export and printing [`build`]. Both draw with
+//! [`page::pages`], so they can never disagree.
 
 use crate::calibration;
 use crate::model::{Config, Style};
@@ -13,15 +14,6 @@ pub enum Shown {
     Calibration,
     /// The target the settings describe.
     Target,
-}
-
-impl Shown {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Calibration => "Calibration",
-            Self::Target => "Target",
-        }
-    }
 }
 
 pub struct Sheets {

@@ -19,7 +19,6 @@ export interface Field {
   empty: string;
   nudge: boolean;
   options: [string, string][];
-  more: boolean;
   /** What it does, for the info icon. */
   help: string;
   slide: Slide | null;

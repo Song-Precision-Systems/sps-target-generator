@@ -2,17 +2,19 @@
 
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
 import { Field as Line, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Switch } from "@/components/ui/switch";
 import type { Field, Slide } from "../lib/api";
-import { useActions, useApp, useSpot } from "../lib/store";
-import { Choice, Info, Segmented, ValueSlider } from "./parts";
+import { complain, useActions, useApp, useSpot } from "../lib/store";
+import { Choice, Info, Segmented, ValueSlider } from "./Controls";
 
 /** Lights up when it is pointed out, a little wider than what is in it. */
 const SPOT = "relative -mx-2 -my-1 rounded-md px-2 py-1";
+
+/** Ties a text box to the error under it. */
+const errorId = (htmlId?: string) => htmlId && `${htmlId}-error`;
 
 /** Label on the left, control on the right. An error hangs under the row, so
     nothing moves while the user is clicking. */
@@ -39,6 +41,11 @@ export function Row({
   narrow?: boolean;
 }) {
   const spot = useSpot<HTMLDivElement>(id);
+  const bubble = useRef<HTMLDivElement>(null);
+  // Under the last row in view it would be out of sight.
+  useEffect(() => {
+    if (error) bubble.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   return (
     <div ref={spot} className={SPOT}>
       <Line orientation="horizontal" className="h-7 justify-between">
@@ -52,7 +59,11 @@ export function Row({
       </Line>
       {below && <div className="pt-2.5 pb-1.5">{below}</div>}
       {error && (
-        <FieldError className="pointer-events-none absolute top-8 right-2 z-10 rounded-md bg-popover px-2 py-1 shadow-md ring-1 ring-foreground/10">
+        <FieldError
+          ref={bubble}
+          id={errorId(htmlFor)}
+          className="pointer-events-none absolute top-8 right-2 z-10 rounded-md bg-popover px-2 py-1 shadow-md ring-1 ring-foreground/10"
+        >
           {error}
         </FieldError>
       )}
@@ -164,7 +175,7 @@ export function TextValue({
     if (!problem) setDraft((d) => (d === draft ? null : d));
     if (onError) onError(problem ?? "");
     else if (problem) {
-      toast.error(problem);
+      complain(problem);
       setDraft(null);
     }
     return !problem;
@@ -184,7 +195,7 @@ export function TextValue({
   step.current = async (steps: number) => {
     if (!(await commit())) return;
     const problem = await run("nudge", { id, steps });
-    if (problem) (onError ?? toast.error)(problem);
+    if (problem) (onError ?? complain)(problem);
   };
 
   // React's wheel listener is passive, so it can't stop the panel scrolling.
@@ -213,6 +224,7 @@ export function TextValue({
       id={htmlId}
       aria-label={label}
       aria-invalid={!!error}
+      aria-describedby={error ? errorId(htmlId) : undefined}
       data-setting={draft === null ? "settled" : "typing"}
       list={list}
       placeholder={placeholder}
@@ -275,32 +287,32 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
       const to = next.current;
       next.current = null;
       const problem = await run("slide", { id: field.id, to, visit: visit.current });
-      if (problem) toast.error(problem);
+      if (problem) complain(problem);
     }
     busy.current = false;
     settle();
   };
   return (
-      <ValueSlider
-        label={field.label}
-        text={field.value}
-        min={min}
-        max={max}
-        at={at}
-        onSlide={(to) => {
-          const now = performance.now();
-          if (done.current && now - last.current > TOGETHER) visit.current = ++visits;
-          last.current = now;
-          done.current = false;
-          next.current = to;
-          setHeld({ min, max, at: to });
-          void send();
-        }}
-        onDone={() => {
-          done.current = true;
-          settle();
-        }}
-      />
+    <ValueSlider
+      label={field.label}
+      text={field.value}
+      min={min}
+      max={max}
+      at={at}
+      onSlide={(to) => {
+        const now = performance.now();
+        if (done.current && now - last.current > TOGETHER) visit.current = ++visits;
+        last.current = now;
+        done.current = false;
+        next.current = to;
+        setHeld({ min, max, at: to });
+        void send();
+      }}
+      onDone={() => {
+        done.current = true;
+        settle();
+      }}
+    />
   );
 });
 

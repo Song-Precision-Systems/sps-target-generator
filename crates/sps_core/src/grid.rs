@@ -30,7 +30,7 @@ pub fn divisions(cfg: &Config) -> i64 {
 }
 
 /// Whether the grid is one that ends on a line at its edges.
-pub fn is_fitted(cfg: &Config) -> bool {
+fn is_fitted(cfg: &Config) -> bool {
     let g = &cfg.grid;
     g.edge != GridEdge::Cut && g.extent == GridExtent::Sheet && g.style != GridStyle::None
 }

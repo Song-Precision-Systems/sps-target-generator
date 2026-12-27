@@ -3,8 +3,8 @@ import { Button } from "@/components/ui/button";
 import { FieldDescription } from "@/components/ui/field";
 import { TEXT_AND_INK } from "../../lib/sections";
 import { useActions, useApp } from "../../lib/store";
-import { FieldRow, Row } from "../fields";
-import { Choice, Section } from "../parts";
+import { FieldRow, Row } from "../Fields";
+import { Choice, Section } from "../Controls";
 
 const PLACE = ["/layout/snap", "/layout/auto_centre", "/layout/offset_x", "/layout/offset_y"];
 

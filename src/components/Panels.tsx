@@ -4,9 +4,9 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { cn } from "cn";
-import { isLeft, TITLES, type Left, type Right, type Section } from "../lib/sections";
+import { isLeft, TITLES, type Left, type Right, type SectionId } from "../lib/sections";
 import { useApp, type Side } from "../lib/store";
-import { IconButton } from "./parts";
+import { IconButton } from "./Controls";
 import { AboutPane } from "./panes/AboutPane";
 import { CardPane } from "./panes/CardPane";
 import { ExportPane } from "./panes/ExportPane";
@@ -20,7 +20,7 @@ import { TargetPane } from "./panes/TargetPane";
 import { UnitsPane } from "./panes/UnitsPane";
 import { UpdatesPane } from "./panes/UpdatesPane";
 
-const PANES: Record<Section, ComponentType> = {
+const PANES: Record<SectionId, ComponentType> = {
   target: TargetPane,
   layout: LayoutPane,
   grid: GridPane,
@@ -35,21 +35,19 @@ const PANES: Record<Section, ComponentType> = {
   about: AboutPane,
 };
 
-type Tab<S> = [section: S, name: string, icon: LucideIcon];
-
-const LEFT: Tab<Left>[] = [
-  ["target", "Target", Crosshair],
-  ["layout", "Layout", LayoutGrid],
-  ["grid", "Grid", Grid3x3],
-  ["header", "Header", PanelTop],
-  ["card", "Card", TableProperties],
-  ["paper", "Paper", FileText],
+const LEFT: [Left, LucideIcon][] = [
+  ["target", Crosshair],
+  ["layout", LayoutGrid],
+  ["grid", Grid3x3],
+  ["header", PanelTop],
+  ["card", TableProperties],
+  ["paper", FileText],
 ];
-const RIGHT: Tab<Right>[] = [
-  ["export", "Export", Download],
-  ["presets", "Presets", Star],
-  ["units", "Units", Calculator],
-  ["settings", "Settings", Settings],
+const RIGHT: [Right, LucideIcon][] = [
+  ["export", Download],
+  ["presets", Star],
+  ["units", Calculator],
+  ["settings", Settings],
 ];
 
 /** One button for each section. Pressing the open one closes it. */
@@ -61,22 +59,24 @@ export function Rail({ side }: { side: Side }) {
   return (
     <nav
       aria-label={side === "left" ? "Sheet" : "Tools"}
+      data-side={side}
       className={cn(
         "relative z-40 flex w-11 shrink-0 flex-col items-center gap-1 bg-sidebar py-2",
         side === "left" ? "line-r" : "line-l",
       )}
     >
-      {(side === "left" ? LEFT : RIGHT).map(([section, name, icon]) => (
+      {(side === "left" ? LEFT : RIGHT).map(([section, icon]) => (
         <span key={section} className="relative flex">
           <IconButton
             icon={icon}
-            name={name}
+            name={TITLES[section]}
             side={side === "left" ? "right" : "left"}
             pressed={lit === section}
             onClick={() => (now === section ? close(side) : open(section))}
           />
           {section === "settings" && update.state === "ready" && lit !== "settings" && (
             <span
+              role="img"
               aria-label="Update Ready"
               className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary"
             />
@@ -97,9 +97,11 @@ export function Panel({ side }: { side: Side }) {
   return (
     <aside
       aria-label={title}
+      data-side={side}
+      // 270px inside, so that halves and thirds of it are whole pixels.
       className={cn(
-        "flex w-75 shrink-0 flex-col bg-background",
-        isLeft(section) ? "border-r" : "border-l",
+        "flex w-75.5 shrink-0 flex-col bg-background",
+        isLeft(section) ? "line-r" : "line-l",
         narrow && "absolute inset-y-0 z-30",
         narrow && (isLeft(section) ? "left-11" : "right-11"),
       )}

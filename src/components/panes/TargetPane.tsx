@@ -8,8 +8,8 @@ import type { Field, View } from "../../lib/api";
 import { settle } from "../../lib/motion";
 import { TEXT_AND_INK } from "../../lib/sections";
 import { useActions, useApp } from "../../lib/store";
-import { FieldRow } from "../fields";
-import { Section, Tip } from "../parts";
+import { FieldRow } from "../Fields";
+import { Section, Tip } from "../Controls";
 
 const ICONS: Record<string, LucideIcon> = {
   sight_in: Crosshair,
@@ -43,6 +43,9 @@ const Tile = memo(function Tile({ s }: { s: View["styles"][number] }) {
   );
 });
 
+/** Tiles in one row. */
+const ACROSS = 3;
+
 function Styles() {
   const { view } = useApp();
   const { edit } = useActions();
@@ -58,11 +61,21 @@ function Styles() {
     <ToggleGroup
       ref={list}
       type="single"
-      spacing={1}
+      // 3px between them, so that each is a whole 88px wide.
+      spacing={0.75}
       aria-label="Target"
       value={view.style}
       onValueChange={(key) => key && void edit("/style", key)}
-      className="-mx-1 grid w-auto grid-cols-3 items-stretch"
+      // Up and down go to the tile above or below.
+      onKeyDownCapture={(e) => {
+        const by = { ArrowUp: -ACROSS, ArrowDown: ACROSS }[e.key];
+        if (!by || !list.current) return;
+        const tiles = [...list.current.querySelectorAll<HTMLElement>("button")];
+        tiles[tiles.findIndex((t) => t === document.activeElement) + by]?.focus();
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      className="grid w-full grid-cols-3 items-stretch"
     >
       {view.styles.map((s) => (
         <Tile key={s.key} s={s} />
