@@ -5,6 +5,7 @@ mod platform;
 mod session;
 mod store;
 mod updates;
+mod window;
 
 use session::Session;
 use std::sync::Mutex;
@@ -27,9 +28,14 @@ fn main() {
         .manage(Mutex::new(Session::load()))
         .manage(updates::Pending::default())
         .manage(commands::Jobs::default())
+        .manage(window::Place::default())
         .on_window_event(|window, event| {
             let app = window.app_handle();
+            if let WindowEvent::Moved(_) | WindowEvent::Resized(_) = event {
+                window::changed(app);
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
+                window::look(app);
                 if app.state::<commands::Jobs>().busy() {
                     api.prevent_close();
                     let _ = app.emit("still-working", ());
@@ -67,6 +73,7 @@ fn main() {
             updates::install_update,
         ])
         .setup(|app| {
+            window::restore(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 // If the page never reports ready, show the window anyway.
@@ -74,6 +81,7 @@ fn main() {
                 commands::reveal(&handle);
                 loop {
                     std::thread::sleep(Duration::from_millis(700));
+                    window::look_later(&handle);
                     save(&handle);
                 }
             });
@@ -93,6 +101,7 @@ fn main() {
 fn save(app: &tauri::AppHandle) {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock();
+    window::save(app);
     let session = app.state::<Mutex<Session>>();
     let next = session.lock().ok().and_then(|mut s| s.take_unsaved());
     let Some((file, text)) = next else { return };
