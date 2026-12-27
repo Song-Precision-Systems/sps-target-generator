@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
+import { Input } from "@/components/ui/input";
 import { useActions, useApp } from "../../lib/store";
 import { Choices, Readout, Row, Stack } from "../fields";
-import { Section } from "../ui";
+import { Section } from "../parts";
 
 /** One size in every unit at the open target's distance. */
 function Converter() {
@@ -20,7 +21,7 @@ function Converter() {
         error={error}
         htmlFor={id}
       >
-        <input
+        <Input
           id={id}
           value={draft ?? size}
           aria-invalid={!!error}
@@ -37,7 +38,7 @@ function Converter() {
             setError("");
           }}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          className="-mr-1.5 h-7 min-w-0 flex-1 rounded-[4px] bg-raised px-1.5 text-right font-mono text-[13px] text-ellipsis text-fg focus-visible:outline-offset-0"
+          className="tabular-nums"
         />
       </Row>
       {rows.map((r) => (

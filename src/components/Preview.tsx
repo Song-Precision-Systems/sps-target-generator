@@ -1,16 +1,21 @@
 import { animate, type JSAnimation } from "animejs";
+import { cn } from "cn";
 import {
-  ChevronLeft, ChevronRight, Maximize, Redo2, Ruler as RulerIcon, Undo2, ZoomIn, ZoomOut,
+  ChevronLeft, ChevronRight, createLucideIcon, Maximize, Minus, Plus, Redo2, Ruler as RulerIcon, Undo2,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { host, type LengthUnit, type View } from "../lib/api";
-import { cn } from "../lib/cn";
 import { fadeIn, still } from "../lib/motion";
 import { useApp } from "../lib/store";
 import { clampZoom, useZoom } from "../lib/zoom";
-import { Tip } from "./ui";
+import { IconButton } from "./parts";
 
 const RULER = 18;
 /** Kept free around the sheet and its rulers. */
@@ -53,19 +58,19 @@ const Ruler = memo(function Ruler({ length, size, unit, from, to, down }: {
   return (
     <svg
       aria-hidden
-      className="absolute overflow-visible bg-panel"
+      className="absolute overflow-visible bg-sidebar"
       style={
         down
           ? { left: -RULER, top: 0, width: RULER, height: size }
           : { left: 0, top: -RULER, width: size, height: RULER }
       }
     >
-      <path d={ticks.path} stroke="var(--color-mute)" fill="none" />
+      <path d={ticks.path} stroke="var(--ring)" fill="none" />
       <path
         d={[near, Math.round((near + far) / 2), far]
           .map((at) => (down ? `M${RULER} ${at}h-${RULER - 4}` : `M${at} ${RULER}v-${RULER - 4}`))
           .join("")}
-        stroke="var(--color-fg)"
+        stroke="var(--foreground)"
         strokeWidth={2}
         fill="none"
       />
@@ -74,8 +79,8 @@ const Ruler = memo(function Ruler({ length, size, unit, from, to, down }: {
           key={l.text}
           x={down ? 1 : l.at + 2.5}
           y={down ? l.at + 8.5 : 8}
-          fill="var(--color-dim)"
-          className="font-mono text-[9px]"
+          fill="var(--muted-foreground)"
+          className="text-[9px] tabular-nums"
         >
           {l.text}
         </text>
@@ -160,63 +165,63 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
     .reverse();
 });
 
-function Tool({ name, keys, ...rest }: React.ComponentProps<"button"> & { name: string; keys?: string }) {
-  return (
-    <button
-      type="button"
-      aria-label={name}
-      title={keys ? `${name} (${keys})` : name}
-      className="grid size-7 place-items-center rounded-[4px] text-dim transition-colors duration-150 hover:bg-raised hover:text-fg disabled:pointer-events-none disabled:opacity-40"
-      {...rest}
-    />
-  );
-}
+/** "1:1", drawn like the other icons. */
+const ActualSize = createLucideIcon("actual-size", [
+  ["path", { d: "m4 9 3-3v12", key: "a" }],
+  ["path", { d: "m16 9 3-3v12", key: "b" }],
+  ["path", { d: "M12 9.5h.01", key: "c" }],
+  ["path", { d: "M12 15.5h.01", key: "d" }],
+]);
+const SIZES = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 
 /** Undo on the left, zoom in the middle, sheets on the right. */
 function Toolbar() {
   const { view, act } = useApp();
   const zoom = useZoom();
-  const percent = Math.round(zoom.value * 100);
   const { rulers } = view.app;
-  const icon = { size: 16, strokeWidth: 1.5 };
+  const back = (e: Event) => e.preventDefault();
   return (
-    <div className="line-below grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 bg-panel px-2">
-      <div className="flex gap-0.5">
-        <Tool name="Undo" keys="Ctrl+Z" disabled={!view.can_undo} onClick={() => void act("history", { back: true })}>
-          <Undo2 {...icon} />
-        </Tool>
-        <Tool name="Redo" keys="Ctrl+Y" disabled={!view.can_redo} onClick={() => void act("history", { back: false })}>
-          <Redo2 {...icon} />
-        </Tool>
-        <Tool
-          name={rulers ? "Hide Rulers" : "Show Rulers"}
+    <div className="line-b grid h-9 shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-background px-1">
+      <div className="flex gap-1">
+        <IconButton icon={Undo2} name="Undo" keys="Ctrl Z" disabled={!view.can_undo} onClick={() => void act("history", { back: true })} />
+        <IconButton icon={Redo2} name="Redo" keys="Ctrl Y" disabled={!view.can_redo} onClick={() => void act("history", { back: false })} />
+        <IconButton
+          icon={RulerIcon}
+          name="Rulers"
+          pressed={rulers}
           onClick={() => void act("app_setting", { key: "rulers", value: String(!rulers) })}
-        >
-          <RulerIcon {...icon} />
-        </Tool>
+        />
       </div>
-      <div className="flex items-center gap-0.5">
-        <Tool name="Zoom Out" keys="Ctrl+-" onClick={() => zoom.by(0.8)}>
-          <ZoomOut {...icon} />
-        </Tool>
-        <span className="w-12 text-center font-mono text-xs">{percent}%</span>
-        <Tool name="Zoom In" keys="Ctrl+=" onClick={() => zoom.by(1.25)}>
-          <ZoomIn {...icon} />
-        </Tool>
-        <span className="mx-1.5 h-4 w-px bg-line" />
-        <Tool name="Fit Sheet" keys="Ctrl+0" onClick={zoom.fit}>
-          <Maximize {...icon} />
-        </Tool>
-        <Tip text="Shows the sheet at full size, before any printing.">
-          <button
-            type="button"
-            aria-pressed={Math.abs(zoom.value - 1) < 0.001}
-            onClick={() => zoom.to(1)}
-            className="h-7 rounded-[4px] px-2 text-[13px] whitespace-nowrap text-dim transition-colors duration-150 hover:bg-raised hover:text-fg aria-pressed:text-fg"
-          >
-            Actual Size
-          </button>
-        </Tip>
+      <div className="flex gap-1">
+        <IconButton
+          icon={ActualSize}
+          name="Actual Size"
+          keys="Ctrl 1"
+          pressed={Math.abs(zoom.value - 1) < 0.001}
+          onClick={() => zoom.to(1)}
+        />
+        <IconButton icon={Minus} name="Zoom Out" keys="Ctrl -" onClick={() => zoom.by(0.8)} />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" aria-label="Zoom" className="w-16 font-normal tabular-nums">
+              {Math.round(zoom.value * 100)}%
+            </Button>
+          </DropdownMenuTrigger>
+          {/* After a choice the keys go to the sheet, not back to this. */}
+          <DropdownMenuContent align="center" className="w-40" onCloseAutoFocus={back}>
+            <DropdownMenuItem onSelect={zoom.fit}>
+              Fit Sheet<DropdownMenuShortcut className="tracking-normal">Ctrl+0</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {SIZES.map((v) => (
+              <DropdownMenuItem key={v} className="tabular-nums" onSelect={() => zoom.to(v)}>
+                {v * 100}%
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <IconButton icon={Plus} name="Zoom In" keys="Ctrl =" onClick={() => zoom.by(1.25)} />
+        <IconButton icon={Maximize} name="Fit Sheet" keys="Ctrl 0" onClick={zoom.fit} />
       </div>
       <div className="flex justify-end">
         <Pages />
@@ -232,23 +237,22 @@ function Pages() {
   const go = (by: number) => void act("show_page", { page: view.page + by });
   const last = view.page + 1 >= view.pages;
   return (
-    <span className="flex shrink-0 items-center gap-0.5 font-mono text-xs whitespace-nowrap">
-      <Tool name="Previous Sheet" disabled={!view.svg || view.page === 0} onClick={() => go(-1)}>
-        <ChevronLeft size={16} strokeWidth={1.5} />
-      </Tool>
-      Sheet {view.page + 1}/{view.pages}
-      <Tool name="Next Sheet" disabled={!view.svg || last} onClick={() => go(1)}>
-        <ChevronRight size={16} strokeWidth={1.5} />
-      </Tool>
+    <span className="flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
+      <IconButton icon={ChevronLeft} name="Previous Sheet" disabled={!view.svg || view.page === 0} onClick={() => go(-1)} />
+      <span>
+        <span className="@max-[520px]:hidden">Sheet </span>
+        {view.page + 1} / {view.pages}
+      </span>
+      <IconButton icon={ChevronRight} name="Next Sheet" disabled={!view.svg || last} onClick={() => go(1)} />
     </span>
   );
 }
 
 const UPDATE_NOTES = {
-  latest: "LATEST",
-  ready: "UPDATE READY",
-  checking: "CHECKING",
-  offline: "OFFLINE",
+  latest: "Latest",
+  ready: "Update Ready",
+  checking: "Checking",
+  offline: "Offline",
   unset: "",
   off: "",
 };
@@ -262,7 +266,7 @@ const Picked = memo(function Picked({ box, w, h }: { box: View["covers"][number]
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       <div
         data-picked
-        className="absolute outline-2 outline-offset-2 outline-ink outline-dashed"
+        className="absolute outline-2 outline-offset-2 outline-neutral-900 outline-dashed"
         style={{ left: at(x0, w), top: at(y0, h), width: at(x1 - x0, w), height: at(y1 - y0, h) }}
       />
     </div>
@@ -319,12 +323,12 @@ function Hover({ report, scale }: { report: RefObject<(h: Hit | null) => void>; 
   return (
     <div
       data-hit={hit.id}
-      className="pointer-events-none absolute z-10 rounded-[2px] outline-[1.5px] outline-offset-3 outline-ink"
+      className="pointer-events-none absolute z-10 rounded-[2px] outline-[1.5px] outline-offset-3 outline-neutral-900"
       style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0 }}
     >
       <span
         className={cn(
-          "absolute left-1/2 -translate-x-1/2 rounded-[4px] bg-ink px-2 py-0.5 text-xs whitespace-nowrap text-fg",
+          "absolute left-1/2 -translate-x-1/2 rounded-md bg-neutral-900 px-2 py-0.5 text-xs whitespace-nowrap text-neutral-50",
           y0 >= 28 ? "bottom-full mb-2" : "top-full mt-2",
         )}
       >
@@ -353,46 +357,48 @@ function Readout({ report }: { report: Report }) {
     : `${+(w * k).toFixed(places)} \u00d7 ${+(h * k).toFixed(places)} ${view.length_unit}`;
 }
 
+/** A line of the status bar that opens what it is about. */
+const Link = ({ className, ...rest }: React.ComponentProps<typeof Button>) => (
+  <Button
+    variant="ghost"
+    size="xs"
+    className={cn("text-[0.6875rem] font-normal text-muted-foreground tabular-nums", className)}
+    {...rest}
+  />
+);
+
 function StatusBar({ report }: { report: Report }) {
   const { view, update, open, goTo } = useApp();
   const note = UPDATE_NOTES[update.state];
   return (
-    <footer className="line-above flex h-8 shrink-0 items-center gap-5 overflow-hidden px-4 font-mono text-xs whitespace-nowrap text-dim">
-      <button
-        type="button"
-        onClick={() => goTo("/grid/square")}
-        className="min-w-0 truncate hover:text-fg focus-visible:-outline-offset-1"
-      >
-        SQ {view.square[0]} = <span className="text-fg">{view.square[1]}</span>
-        <span className="@max-[420px]:hidden"> @ {view.distance}</span>
-      </button>
+    <footer className="line-t flex h-7 shrink-0 items-center gap-2 overflow-hidden bg-sidebar px-2 text-[0.6875rem] whitespace-nowrap text-muted-foreground tabular-nums">
+      <Link onClick={() => goTo("/grid/square")}>
+        <span>
+          Square {view.square[0]} = <span className="text-foreground">{view.square[1]}</span>
+          <span className="@max-[420px]:hidden"> at {view.distance}</span>
+        </span>
+      </Link>
       {view.small_square && (
-        <button
-          type="button"
-          onClick={() => goTo("/grid/divisions")}
-          className="min-w-0 truncate hover:text-fg focus-visible:-outline-offset-1 @max-[600px]:hidden"
-        >
-          SMALL {view.small_square[0]} = <span className="text-fg">{view.small_square[1]}</span>
-        </button>
+        <Link className="@max-[600px]:hidden" onClick={() => goTo("/grid/divisions")}>
+          <span>
+            Small {view.small_square[0]} = <span className="text-foreground">{view.small_square[1]}</span>
+          </span>
+        </Link>
       )}
       {view.short ? (
-        <span className="shrink-0 text-fg">{view.short}</span>
+        <span className="shrink-0 px-2 text-foreground">{view.short}</span>
       ) : (
-        <span className="shrink-0 @max-[1000px]:hidden">{view.summary}</span>
+        <span className="shrink-0 px-2 @max-[1000px]:hidden">{view.summary}</span>
       )}
       <span className="flex-1" />
-      <span className="shrink-0 @max-[860px]:hidden">
+      <span className="shrink-0 px-2 @max-[800px]:hidden">
         <Readout report={report} />
       </span>
-      <span className="shrink-0 @max-[860px]:hidden">{view.render_ms.toFixed(1)} ms</span>
-      <button
-        type="button"
-        className="flex shrink-0 items-center gap-2 hover:text-fg focus-visible:-outline-offset-1"
-        onClick={() => open("updates")}
-      >
-        {note && <span className="size-1.5 rounded-full bg-bone" />}v{view.version}
+      <span className="shrink-0 px-2 @max-[800px]:hidden">{view.render_ms.toFixed(1)} ms</span>
+      <Link onClick={() => open("updates")}>
+        {note && <span className="size-1.5 rounded-full bg-primary" />}v{view.version}
         {note && ` ${note}`}
-      </button>
+      </Link>
     </footer>
   );
 }

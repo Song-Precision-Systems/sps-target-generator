@@ -1,7 +1,86 @@
 @import "tailwindcss" source(".");
-@import "./tokens.css";
+@import "tw-animate-css";
+@import "./shadcn.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@font-face {
+  font-family: "Inter";
+  src: url("./assets/fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+}
+/* Only the company's name. */
+@font-face {
+  font-family: "Tomorrow";
+  src: url("./assets/fonts/tomorrow-700.woff2") format("woff2");
+  font-weight: 700;
+}
+
+/* shadcn/ui, neutral theme, dark. Only the primary color is ours: the site's
+   bone white, for whatever is on or chosen. */
+:root {
+  --radius: 0.625rem;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: #d9d7d2;
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --sidebar: oklch(0.205 0 0);
+}
+
+@theme {
+  --text-xs--line-height: 1.3334;
+  /* Lines of 12px type take 20 pixels, never 19.5. */
+  --leading-relaxed: 1.6667;
+}
+@theme inline {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-display: "Tomorrow", "Inter", sans-serif;
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+}
 
 @layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: dark;
+  }
   html,
   body,
   #root {
@@ -9,29 +88,10 @@
     overflow: hidden;
   }
   body {
-    background: var(--color-bg);
-    color: var(--color-fg);
-    font: 400 13px/18px var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-    user-select: none;
-    cursor: default;
-  }
-  button {
-    cursor: default;
+    @apply bg-background text-foreground font-sans text-xs/relaxed antialiased select-none;
   }
   input {
     user-select: text;
-  }
-  :focus {
-    outline: none;
-  }
-  :focus-visible {
-    outline: 1px solid var(--color-bone);
-    outline-offset: 2px;
-  }
-  ::selection {
-    background: var(--color-bone);
-    color: var(--color-ink);
   }
   /* The browser's own arrow on a text box with suggestions. */
   ::-webkit-calendar-picker-indicator {
@@ -44,11 +104,17 @@
   ::-webkit-scrollbar-thumb {
     border: 2px solid transparent;
     border-radius: 4px;
-    background: var(--color-edge) content-box;
+    background: color-mix(in oklch, var(--muted-foreground) 45%, transparent) content-box;
   }
   ::-webkit-scrollbar-corner {
     background: transparent;
   }
+}
+
+/* What is chosen is bone white, like a switch that is on. */
+:is([data-slot="toggle"], [data-slot="toggle-group-item"])[data-state="on"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 /* The scroll bar's space is always kept, and counts as part of the right gap,
@@ -58,63 +124,47 @@
   overflow-y: auto;
   scrollbar-gutter: stable;
   & section {
+    position: relative;
     padding-right: 8px;
+  }
+  /* As wide as what is in the section. */
+  & section + section::before {
+    position: absolute;
+    inset: 0 8px auto 16px;
+    height: 1px;
+    background: var(--border);
+    content: "";
   }
 }
 /* Hairlines drawn inside the box: a border would push the contents half a
    pixel off the grid. */
-@utility line-below {
-  box-shadow: inset 0 -1px var(--color-line);
+@utility line-b {
+  box-shadow: inset 0 -1px var(--border);
 }
-@utility line-above {
-  box-shadow: inset 0 1px var(--color-line);
+@utility line-t {
+  box-shadow: inset 0 1px var(--border);
+}
+@utility line-r {
+  box-shadow: inset -1px 0 var(--border);
+}
+@utility line-l {
+  box-shadow: inset 1px 0 var(--border);
+}
+/* Three columns with the middle one on the centre line, on a whole pixel. Set
+   --mid to its width. */
+@utility centre-line {
+  display: grid;
+  align-items: center;
+  grid-template-columns: round(down, calc((100% - var(--mid)) / 2), 1px) var(--mid) minmax(0, 1fr);
 }
 
-/* The site's button: top-right and bottom-left corners cut. */
-@utility cut {
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--cut)) 0,
-    100% var(--cut),
-    100% 100%,
-    var(--cut) 100%,
-    0 calc(100% - var(--cut))
-  );
-}
-/* The cut would hide an outline outside the button. */
-.cut:focus-visible {
-  outline-offset: -4px;
-}
-.cut.bg-bone:focus-visible {
-  outline-color: var(--color-ink);
-}
-/* The same shape as an outline; plain borders would stop at the cuts. */
-@utility cut-line {
-  background: var(--color-edge);
-  position: relative;
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 1px;
-    background: var(--color-bg);
-    clip-path: inherit;
-    transition: background 150ms;
-  }
-  & > * {
-    position: relative;
-  }
-  &:hover::before {
-    background: var(--color-raised);
-  }
+/* Sonner brings its own. */
+[data-sonner-toaster] {
+  font-family: inherit !important;
 }
 
 .canvas[data-hit] {
   cursor: pointer;
-}
-.canvas {
-  background-color: var(--color-bg);
-  background-image: radial-gradient(var(--color-dot) 1px, transparent 1px);
-  background-size: 24px 24px;
 }
 
 @media (prefers-reduced-motion: reduce) {

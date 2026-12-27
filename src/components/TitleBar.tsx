@@ -1,18 +1,23 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Command } from "cmdk";
-import { Copy, Minus, Square, X } from "lucide-react";
-import { Menubar } from "radix-ui";
+import { cn } from "cn";
+import { Copy, Minus, SearchIcon, Square, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut,
+} from "@/components/ui/command";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
+import {
+  Menubar, MenubarContent, MenubarItem, MenubarMenu, MenubarSeparator, MenubarShortcut, MenubarTrigger,
+} from "@/components/ui/menubar";
 import mark from "../assets/mark.svg";
 import { host } from "../lib/api";
-import { cn } from "../lib/cn";
 import { allFields, sectionOf, TITLES } from "../lib/sections";
 import { useApp } from "../lib/store";
 import { useZoomMoves } from "../lib/zoom";
-import { Button } from "./ui";
 
 interface Action {
   name: string;
@@ -140,7 +145,8 @@ function useShortcuts(menus: [string, Entry[]][], setSearch: (open: boolean) => 
       // The browser's own reload, find and so on have no place here.
       if (action || "kfgjoruw".includes(key)) e.preventDefault();
       // An open menu or list has the keyboard until it closes.
-      if (document.querySelector("[data-radix-popper-content-wrapper]")) return;
+      const lists = "[data-radix-popper-content-wrapper]:not(:has([data-slot=tooltip-content]))";
+      if (document.querySelector(lists)) return;
       if (key === "k") return latest.current.setSearch(true);
       if (!action || action === "-") return;
       latest.current.setSearch(false);
@@ -158,114 +164,83 @@ function Search({ menus, open, setOpen }: {
   setOpen: (o: boolean) => void;
 }) {
   const { view, edit, open: show, goTo } = useApp();
-  const box = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const code = `${view.title}, ${view.distance}`.toUpperCase();
   const pick = (go: () => void) => () => {
     setOpen(false);
     go();
   };
-  const item =
-    "flex items-center justify-between gap-4 rounded-[4px] px-2.5 py-1.5 text-[13px] data-[selected=true]:bg-bone data-[selected=true]:text-ink";
-  const group =
-    "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-mute";
   return (
-    <div
-      ref={box}
-      onBlur={(e) => {
-        // Also when a click lands on something that takes no focus.
-        if (open && !box.current?.contains(e.relatedTarget)) setOpen(false);
-      }}
-      className={cn(
-        "relative h-8 w-[300px] min-w-28",
-        !open && "max-[900px]:hidden",
-      )}
-    >
-      {open ? (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          variant="outline"
+          aria-label="Search settings, commands and presets"
+          className="w-full justify-start font-normal text-muted-foreground max-[899px]:justify-center max-[899px]:px-0"
+        >
+          <SearchIcon />
+          <span className="flex-1 text-left max-[899px]:hidden">Search</span>
+          <Kbd className="max-[899px]:hidden">Ctrl K</Kbd>
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        showCloseButton={false}
+        // A command that moved the focus keeps it.
+        onCloseAutoFocus={(e) => document.activeElement instanceof HTMLInputElement && e.preventDefault()}
+        className="top-1/5 translate-y-0 overflow-hidden rounded-xl! p-0"
+      >
+        <DialogTitle className="sr-only">Search</DialogTitle>
+        <DialogDescription className="sr-only">Settings, commands and presets</DialogDescription>
         <Command
           loop
           filter={(value, search) => (value.toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}
           label="Search commands"
-          onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
-            e.stopPropagation();
-            flushSync(() => setOpen(false));
-            button.current?.focus();
-          }}
         >
-          <Command.Input
-            autoFocus
-            placeholder="Search"
-            className="h-8 w-full border border-edge bg-raised px-3 font-mono text-xs placeholder:text-mute focus-visible:outline-none"
-          />
-          <Command.List
-            // Keep the typing focus, so pressing a choice doesn't close the list.
-            onMouseDown={(e) => e.preventDefault()}
-            className="absolute top-9 right-0 z-50 max-h-[60vh] w-[340px] overflow-auto rounded-[6px] border border-edge bg-raised p-1"
-          >
-            <Command.Empty className="px-2.5 py-3 text-[13px] text-dim">No Matches</Command.Empty>
-            <Command.Group heading="Target" className={group}>
+          <CommandInput placeholder="Search" />
+          <CommandList className="max-h-[50vh]">
+            <CommandEmpty>No Matches</CommandEmpty>
+            <CommandGroup heading="Target">
               {view.styles.map((s) => (
-                <Command.Item
+                <CommandItem
                   key={s.key}
                   value={`target ${s.label}`}
                   onSelect={pick(() => (show("target"), void edit("/style", s.key)))}
-                  className={item}
                 >
                   {s.label}
-                </Command.Item>
+                </CommandItem>
               ))}
-            </Command.Group>
-            <Command.Group heading="Settings" className={group}>
+            </CommandGroup>
+            <CommandGroup heading="Settings">
               {allFields(view).map((f) => {
                 const place = TITLES[sectionOf(f.id)];
                 return (
-                  <Command.Item
+                  <CommandItem
                     key={f.id}
                     value={`setting ${place} ${f.label}`}
                     onSelect={pick(() => goTo(f.id))}
-                    className={item}
                   >
                     {f.label}
-                    <span className="text-xs opacity-70">{place}</span>
-                  </Command.Item>
+                    <CommandShortcut className="tracking-normal">{place}</CommandShortcut>
+                  </CommandItem>
                 );
               })}
-            </Command.Group>
+            </CommandGroup>
             {menus.map(([title, entries]) => (
-              <Command.Group key={title} heading={title} className={group}>
+              <CommandGroup key={title} heading={title}>
                 {entries.map(
                   (a) =>
                     a !== "-" &&
                     !a.off && (
-                      <Command.Item
-                        key={a.name}
-                        value={`${title} ${a.name}`}
-                        onSelect={pick(a.go)}
-                        className={item}
-                      >
+                      <CommandItem key={a.name} value={`${title} ${a.name}`} onSelect={pick(a.go)}>
                         {a.name}
-                        <span className="font-mono text-xs opacity-70">{a.keys}</span>
-                      </Command.Item>
+                        <CommandShortcut className="tracking-normal">{a.keys}</CommandShortcut>
+                      </CommandItem>
                     ),
                 )}
-              </Command.Group>
+              </CommandGroup>
             ))}
-          </Command.List>
+          </CommandList>
         </Command>
-      ) : (
-        <button
-          ref={button}
-          type="button"
-          aria-label="Search settings, commands and presets"
-          title="Ctrl+K"
-          onClick={() => setOpen(true)}
-          className="h-8 w-full truncate border border-line px-3 text-left font-mono text-xs text-fg transition-colors duration-150 hover:border-edge"
-        >
-          {code}
-        </button>
-      )}
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -308,74 +283,69 @@ function WindowButtons() {
     const off = listen<boolean>("maximize-hover", (e) => setHover(e.payload));
     return () => void off.then((f) => f());
   }, []);
-  const b =
-    "grid h-full w-[46px] place-items-center text-fg transition-colors duration-100 focus-visible:-outline-offset-2";
+  const b = "h-full w-11 rounded-none";
   return (
-    <div className="flex h-full border-l border-line">
-      <button type="button" aria-label="Minimize" className={cn(b, "hover:bg-raised")} onClick={() => void win.minimize()}>
-        <Minus size={16} strokeWidth={1.5} />
-      </button>
-      <button
+    <div className="ml-1 flex h-full">
+      <Button variant="ghost" aria-label="Minimize" className={b} onClick={() => void win.minimize()}>
+        <Minus />
+      </Button>
+      <Button
         ref={button}
-        type="button"
+        variant="ghost"
         aria-label={max ? "Restore" : "Maximize"}
-        className={cn(b, "hover:bg-raised", hover && "bg-raised")}
+        className={cn(b, hover && "bg-muted/50")}
         onClick={() => void win.toggleMaximize()}
       >
-        {max ? (
-          <Copy size={14} strokeWidth={1.5} className="-scale-x-100" />
-        ) : (
-          <Square size={12} strokeWidth={1.5} />
-        )}
-      </button>
-      <button type="button" aria-label="Close" className={cn(b, "hover:bg-bone hover:text-ink")} onClick={() => void win.close()}>
-        <X size={16} strokeWidth={1.5} />
-      </button>
+        {max ? <Copy className="size-3! -scale-x-100" /> : <Square className="size-3!" />}
+      </Button>
+      <Button
+        variant="ghost"
+        aria-label="Close"
+        className={cn(b, "hover:bg-primary! hover:text-primary-foreground")}
+        onClick={() => void win.close()}
+      >
+        <X />
+      </Button>
     </div>
   );
 }
 
 const Menus = memo(function Menus({ menus }: { menus: [string, Entry[]][] }) {
   return (
-    <Menubar.Root className="flex shrink-0 items-center" aria-label="Menu">
+    <Menubar className="h-7 shrink-0 gap-0 border-0 bg-transparent p-0" aria-label="Menu">
       {menus.map(([title, entries]) => (
-        <Menubar.Menu key={title}>
-          <Menubar.Trigger className="rounded-[4px] px-2.5 py-1.5 text-xs tracking-[0.06em] text-dim uppercase transition-colors duration-150 hover:text-fg data-[state=open]:bg-raised data-[state=open]:text-fg">
+        <MenubarMenu key={title}>
+          <MenubarTrigger className="h-7 py-0 text-muted-foreground aria-expanded:text-foreground focus-visible:bg-muted">
             {title}
-          </Menubar.Trigger>
-          <Menubar.Portal>
-            <Menubar.Content
-              align="start"
-              sideOffset={6}
-              // A command that moved the focus keeps it.
-              onCloseAutoFocus={(e) =>
-                document.activeElement instanceof HTMLInputElement && e.preventDefault()
-              }
-              className="z-50 min-w-52 rounded-[6px] border border-edge bg-raised p-1"
-            >
-              {entries.map((a, i) =>
-                a === "-" ? (
-                  <Menubar.Separator key={i} className="mx-1 my-1 h-px bg-line" />
-                ) : (
-                  <Menubar.Item
-                    key={a.name}
-                    disabled={a.off}
-                    onSelect={a.go}
-                    className="flex items-center justify-between gap-6 rounded-[4px] px-2.5 py-1.5 text-[13px] outline-none data-disabled:text-mute data-highlighted:bg-bone data-highlighted:text-ink"
-                  >
-                    {a.name}
-                    <span className="font-mono text-xs opacity-70">{a.keys}</span>
-                  </Menubar.Item>
-                ),
-              )}
-            </Menubar.Content>
-          </Menubar.Portal>
-        </Menubar.Menu>
+          </MenubarTrigger>
+          <MenubarContent
+            className="min-w-52"
+            // A command that moved the focus keeps it.
+            onCloseAutoFocus={(e) =>
+              document.activeElement instanceof HTMLInputElement && e.preventDefault()
+            }
+          >
+            {entries.map((a, i) =>
+              a === "-" ? (
+                <MenubarSeparator key={i} />
+              ) : (
+                <MenubarItem key={a.name} disabled={a.off} onSelect={a.go}>
+                  {a.name}
+                  {a.keys && <MenubarShortcut className="tracking-normal">{a.keys}</MenubarShortcut>}
+                </MenubarItem>
+              ),
+            )}
+          </MenubarContent>
+        </MenubarMenu>
       ))}
-    </Menubar.Root>
+    </Menubar>
   );
 });
 
+const drag = { "data-tauri-drag-region": true };
+
+/** The window's own frame: menus on the left, search on the centre line, what
+    comes out of it all and the window buttons on the right. */
 export function TitleBar() {
   const { exportSheet, print, busy, format } = useApp();
   const [search, setSearch] = useState(false);
@@ -383,23 +353,26 @@ export function TitleBar() {
   useShortcuts(menus, setSearch);
   return (
     <header
-      data-tauri-drag-region
-      className="flex line-below h-12 shrink-0 items-center gap-3 bg-bg pl-4"
+      {...drag}
+      className="line-b centre-line h-9 shrink-0 bg-sidebar [--mid:28px] min-[900px]:[--mid:192px] min-[1280px]:[--mid:288px]"
     >
-      <img src={mark} alt="" className="pointer-events-none size-6 shrink-0" />
-      <span className="pointer-events-none shrink-0 font-display text-sm font-bold tracking-[0.18em] whitespace-nowrap uppercase max-[1160px]:hidden">
-        Song Precision Systems
-      </span>
-      <Menus menus={menus} />
-      <div data-tauri-drag-region className="h-full flex-1" />
+      <div {...drag} className="flex min-w-0 items-center gap-2 pl-3">
+        <img src={mark} alt="" className="pointer-events-none size-5 shrink-0" />
+        <span className="pointer-events-none shrink-0 font-display text-[0.6875rem] font-bold tracking-[0.18em] whitespace-nowrap uppercase max-[1279px]:hidden">
+          Song Precision Systems
+        </span>
+        <Menus menus={menus} />
+      </div>
       <Search menus={menus} open={search} setOpen={setSearch} />
-      <Button onClick={() => print()} disabled={busy} className={cn("h-8 shrink-0", search && "max-[900px]:hidden")}>
-        Print
-      </Button>
-      <Button primary onClick={() => exportSheet()} disabled={busy} className="h-8 shrink-0 whitespace-nowrap">
-        Export {format}
-      </Button>
-      <WindowButtons />
+      <div {...drag} className="flex h-full min-w-0 items-center justify-end gap-1">
+        <Button variant="outline" onClick={() => print()} disabled={busy}>
+          Print
+        </Button>
+        <Button onClick={() => exportSheet()} disabled={busy}>
+          Export {format}
+        </Button>
+        <WindowButtons />
+      </div>
     </header>
   );
 }

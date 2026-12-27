@@ -67,7 +67,7 @@ export function useSpot<T extends HTMLElement>(id?: string): RefObject<T | null>
     if (!row.current || !spot || spot.seen || spot.id !== id) return;
     spot.seen = true;
     row.current.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
-    const lit = { background: "var(--color-edge)" };
+    const lit = { background: "var(--input)" };
     row.current.animate([lit, { ...lit, offset: 0.5 }, { background: "transparent" }], {
       duration: 1600,
       easing: "ease-out",

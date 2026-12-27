@@ -1,8 +1,10 @@
 import { useId } from "react";
+import { Button } from "@/components/ui/button";
+import { FieldDescription } from "@/components/ui/field";
 import { TEXT_AND_INK } from "../../lib/sections";
 import { useActions, useApp } from "../../lib/store";
 import { FieldRow, Row } from "../fields";
-import { Chip, Section, Select } from "../ui";
+import { Choice, Section } from "../parts";
 
 const PLACE = ["/layout/snap", "/layout/auto_centre", "/layout/offset_x", "/layout/offset_y"];
 
@@ -24,7 +26,7 @@ function Placing() {
             help="The target these settings are for. You can also click one on the sheet."
             htmlFor={id}
           >
-            <Select
+            <Choice
               id={id}
               label="Target"
               value={String(picked)}
@@ -35,11 +37,13 @@ function Placing() {
           {hand.fields.map((f) => (
             <FieldRow key={f.id} field={f} />
           ))}
-          <div className="grid grid-cols-2 gap-2 pt-2 pb-1">
-            <Chip onClick={() => void act("add_target")}>Add Target</Chip>
-            <Chip disabled={total < 2} onClick={() => void act("remove_target")}>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={() => void act("add_target")}>
+              Add Target
+            </Button>
+            <Button variant="outline" disabled={total < 2} onClick={() => void act("remove_target")}>
               Remove Target
-            </Chip>
+            </Button>
           </div>
         </>
       )}
@@ -57,8 +61,10 @@ export function LayoutPane() {
   if (all.length === 0 && !view.hand) {
     return (
       <Section>
-        <p className="pb-3 text-[13px] text-dim">One grid fills the sheet. For several, set Area to Per Target.</p>
-        <Chip onClick={() => goTo("/grid/extent")}>Show Area</Chip>
+        <FieldDescription>One grid fills the sheet. For several, set Area to Per Target.</FieldDescription>
+        <Button variant="outline" onClick={() => goTo("/grid/extent")}>
+          Show Area
+        </Button>
       </Section>
     );
   }

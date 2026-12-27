@@ -1,7 +1,7 @@
 import type { Field } from "../../lib/api";
 import { useApp } from "../../lib/store";
 import { FieldRow } from "../fields";
-import { Section } from "../ui";
+import { Section } from "../parts";
 
 const HEADER = [
   "/sheet/show_title", "/sheet/title", "/sheet/show_distance", "/distance", "/sheet/scale_note",

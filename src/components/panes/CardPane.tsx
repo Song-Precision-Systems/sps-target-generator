@@ -1,11 +1,11 @@
+import { cn } from "cn";
 import { GripVertical } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import cartridges from "../../../crates/sps_core/assets/data/cartridges.json";
 import type { CardRow } from "../../lib/api";
-import { cn } from "../../lib/cn";
 import { useActions, useApp, useSpot } from "../../lib/store";
 import { FieldRow, TextValue } from "../fields";
-import { Checkbox, Info, Section } from "../ui";
+import { Check, Info, Section } from "../parts";
 
 const CARTRIDGES = (
   <datalist id="cartridges">
@@ -48,9 +48,9 @@ const Item = memo(function Item({ r, before, after, drag }: {
         if (held) move(held, r.key);
       }}
       className={cn(
-        "group relative -mx-2 flex h-8 items-center gap-3 rounded-[4px] px-2",
+        "group relative -mx-2 -my-1 flex h-9 items-center justify-between gap-2 rounded-md px-2",
         held === r.key && "opacity-50",
-        held && over === r.key && held !== r.key && "bg-raised",
+        held && over === r.key && held !== r.key && "bg-muted",
       )}
     >
       <span
@@ -69,16 +69,16 @@ const Item = memo(function Item({ r, before, after, drag }: {
           e.preventDefault();
           move(r.key, to);
         }}
-        className="flex h-full shrink-0 items-center gap-1.5"
+        className="flex h-full shrink-0 items-center gap-0.5"
       >
         {!fixed && (
           <GripVertical
             aria-hidden
             size={12}
-            className="absolute -left-1 text-mute opacity-0 group-hover:opacity-100"
+            className="absolute -left-1 text-muted-foreground opacity-0 group-hover:opacity-100"
           />
         )}
-        <Checkbox
+        <Check
           label={r.label}
           checked={r.on}
           onChange={(on) => void edit(`/card/fields/${r.index}/on`, String(on))}
@@ -86,13 +86,15 @@ const Item = memo(function Item({ r, before, after, drag }: {
         <Info label={r.label} text={r.help} />
       </span>
       {r.on && (
-        <TextValue
-          id={value}
-          label={`${r.label} Text`}
-          value={r.value}
-          list={r.key === "cartridge" ? "cartridges" : undefined}
-          placeholder="Blank"
-        />
+        <div className="flex w-30 shrink-0">
+          <TextValue
+            id={value}
+            label={`${r.label} Text`}
+            value={r.value}
+            list={r.key === "cartridge" ? "cartridges" : undefined}
+            placeholder="Blank"
+          />
+        </div>
       )}
     </div>
   );

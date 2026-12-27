@@ -3,9 +3,10 @@ import {
   X, type LucideIcon,
 } from "lucide-react";
 import type { ComponentType } from "react";
-import { cn } from "../lib/cn";
+import { cn } from "cn";
 import { isLeft, TITLES, type Left, type Right, type Section } from "../lib/sections";
 import { useApp, type Side } from "../lib/store";
+import { IconButton } from "./parts";
 import { AboutPane } from "./panes/AboutPane";
 import { CardPane } from "./panes/CardPane";
 import { ExportPane } from "./panes/ExportPane";
@@ -61,24 +62,26 @@ export function Rail({ side }: { side: Side }) {
     <nav
       aria-label={side === "left" ? "Sheet" : "Tools"}
       className={cn(
-        "relative z-40 flex w-16 shrink-0 flex-col gap-1 border-line bg-panel p-1.5",
-        side === "left" ? "border-r" : "border-l",
+        "relative z-40 flex w-11 shrink-0 flex-col items-center gap-1 bg-sidebar py-2",
+        side === "left" ? "line-r" : "line-l",
       )}
     >
-      {(side === "left" ? LEFT : RIGHT).map(([section, name, Icon]) => (
-        <button
-          key={section}
-          type="button"
-          aria-pressed={lit === section}
-          onClick={() => (now === section ? close(side) : open(section))}
-          className="relative flex h-13 w-full flex-col items-center justify-center gap-1 rounded-[6px] text-dim transition-colors duration-150 hover:bg-raised hover:text-fg focus-visible:-outline-offset-2 aria-pressed:bg-bone aria-pressed:text-ink"
-        >
-          <Icon size={18} strokeWidth={1.5} />
-          <span className="text-[11px]/[14px]">{name}</span>
+      {(side === "left" ? LEFT : RIGHT).map(([section, name, icon]) => (
+        <span key={section} className="relative flex">
+          <IconButton
+            icon={icon}
+            name={name}
+            side={side === "left" ? "right" : "left"}
+            pressed={lit === section}
+            onClick={() => (now === section ? close(side) : open(section))}
+          />
           {section === "settings" && update.state === "ready" && lit !== "settings" && (
-            <span aria-label="Update Ready" className="absolute top-2 right-3 size-1.5 rounded-full bg-bone" />
+            <span
+              aria-label="Update Ready"
+              className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+            />
           )}
-        </button>
+        </span>
       ))}
     </nav>
   );
@@ -95,24 +98,17 @@ export function Panel({ side }: { side: Side }) {
     <aside
       aria-label={title}
       className={cn(
-        "flex w-[300px] shrink-0 flex-col border-line bg-panel",
+        "flex w-75 shrink-0 flex-col bg-background",
         isLeft(section) ? "border-r" : "border-l",
         narrow && "absolute inset-y-0 z-30",
-        narrow && (isLeft(section) ? "left-16" : "right-16"),
+        narrow && (isLeft(section) ? "left-11" : "right-11"),
       )}
     >
-      <div className="flex line-below h-11 shrink-0 items-center justify-between pr-2 pl-4">
-        <h2 className="text-sm font-medium">{title}</h2>
-        <button
-          type="button"
-          aria-label={`Close ${title}`}
-          onClick={() => close(side)}
-          className="grid size-7 place-items-center rounded-[4px] text-dim hover:bg-raised hover:text-fg"
-        >
-          <X size={16} strokeWidth={1.5} />
-        </button>
-      </div>
-      <div key={section} className="panel-scroll min-h-0 flex-1 pb-4">
+      <header className="flex line-b h-9 shrink-0 items-center justify-between pr-1 pl-4">
+        <h2 className="text-xs font-medium">{title}</h2>
+        <IconButton icon={X} name="Close Panel" onClick={() => close(side)} />
+      </header>
+      <div key={section} className="panel-scroll min-h-0 flex-1">
         <Body />
       </div>
     </aside>

@@ -1,5 +1,7 @@
+import { Button } from "@/components/ui/button";
+import { FieldDescription } from "@/components/ui/field";
 import { useApp } from "../../lib/store";
-import { Button } from "../ui";
+import { Section } from "../parts";
 
 export function UpdatesPane() {
   const { view, update, close, installing, checkUpdate, installUpdate } = useApp();
@@ -12,34 +14,32 @@ export function UpdatesPane() {
     ready: "",
   }[update.state];
   return (
-    <div className="p-4">
+    <Section>
       {update.state === "ready" ? (
         <>
-          <p className="font-mono text-[13px]">
+          <p className="tabular-nums">
             v{view.version} to v{update.version}
           </p>
-          <p className="my-3 text-[13px] whitespace-pre-wrap text-dim select-text">{update.notes}</p>
+          <FieldDescription className="whitespace-pre-wrap select-text">{update.notes}</FieldDescription>
           <div className="flex flex-col gap-2">
-            <Button primary onClick={() => installUpdate()} disabled={installing}>
+            <Button onClick={() => installUpdate()} disabled={installing}>
               {installing ? "Downloading" : "Install and Restart"}
             </Button>
-            <Button onClick={() => close("right")} disabled={installing}>Later</Button>
+            <Button variant="outline" onClick={() => close("right")} disabled={installing}>
+              Later
+            </Button>
           </div>
         </>
       ) : (
         <>
-          <p className="mb-3 text-[13px] text-dim">{text}</p>
+          <FieldDescription>{text}</FieldDescription>
           {update.state !== "unset" && (
-            <Button
-              className="w-full"
-              onClick={() => checkUpdate()}
-              disabled={update.state === "checking"}
-            >
+            <Button variant="outline" onClick={() => checkUpdate()} disabled={update.state === "checking"}>
               Check for Updates
             </Button>
           )}
         </>
       )}
-    </div>
+    </Section>
   );
 }

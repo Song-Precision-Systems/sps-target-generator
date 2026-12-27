@@ -1,6 +1,8 @@
+import { Button } from "@/components/ui/button";
+import { FieldDescription } from "@/components/ui/field";
 import { useApp } from "../../lib/store";
 import { Choices, FieldRow } from "../fields";
-import { Button, Section } from "../ui";
+import { Section } from "../parts";
 
 export function ExportPane() {
   const { view, exportSheet, print, busy, format } = useApp();
@@ -11,29 +13,27 @@ export function ExportPane() {
     <>
       <Section title="File">
         {choice && (
-          <div className="pb-1.5">
-            <Choices field={choice} label={choice.label} />
-          </div>
+          <Choices field={choice} label={choice.label} />
         )}
         {rest.map((f) => (
           <FieldRow key={f.id} field={f} />
         ))}
-        <div className="flex flex-col gap-2 pt-3 pb-1">
-          <Button primary onClick={() => exportSheet()} disabled={busy}>
+        <div className="flex flex-col gap-2">
+          <Button onClick={() => exportSheet()} disabled={busy}>
             Export {format}
           </Button>
-          <Button onClick={() => print()} disabled={busy}>
+          <Button variant="outline" onClick={() => print()} disabled={busy}>
             Print
           </Button>
         </div>
       </Section>
       <Section title="Calibration Sheet">
-        <p className="pb-3 text-[13px] text-dim">Print it once to check that your printer is true to size.</p>
-        <div className="grid grid-cols-2 gap-2 pb-1">
-          <Button onClick={() => exportSheet(true)} disabled={busy}>
+        <FieldDescription>Print it once to check that your printer is true to size.</FieldDescription>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" onClick={() => exportSheet(true)} disabled={busy}>
             Export
           </Button>
-          <Button onClick={() => print(true)} disabled={busy}>
+          <Button variant="outline" onClick={() => print(true)} disabled={busy}>
             Print
           </Button>
         </div>

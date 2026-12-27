@@ -3,12 +3,13 @@ import {
   Square, Target, type LucideIcon,
 } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Field, View } from "../../lib/api";
 import { settle } from "../../lib/motion";
 import { TEXT_AND_INK } from "../../lib/sections";
 import { useActions, useApp } from "../../lib/store";
 import { FieldRow } from "../fields";
-import { Section, Tip } from "../ui";
+import { Section, Tip } from "../parts";
 
 const ICONS: Record<string, LucideIcon> = {
   sight_in: Crosshair,
@@ -24,40 +25,49 @@ const ICONS: Record<string, LucideIcon> = {
   blank: Grid3x3,
 };
 
-const Tile = memo(function Tile({ s, on }: { s: View["styles"][number]; on: boolean }) {
-  const { edit } = useActions();
+const Tile = memo(function Tile({ s }: { s: View["styles"][number] }) {
   const Icon = ICONS[s.key] ?? Crosshair;
   return (
     <Tip text={s.help}>
-      <button
-        type="button"
-        aria-pressed={on}
-        onClick={() => void edit("/style", s.key)}
-        className="flex h-19 w-full flex-col items-center gap-1.5 rounded-[6px] px-1 pt-2.5 text-center text-dim transition-colors duration-150 hover:bg-raised hover:text-fg focus-visible:-outline-offset-2 aria-pressed:bg-bone aria-pressed:text-ink"
-      >
-        <Icon size={20} strokeWidth={1.5} className="shrink-0" />
-        <span className="flex h-7 items-center text-[11px]/[14px]">{s.label}</span>
-      </button>
+      {/* Keeps the tooltip's own state off the tile. */}
+      <span className="flex">
+        <ToggleGroupItem
+          value={s.key}
+          className="h-17 min-w-0 flex-1 flex-col gap-1.5 px-1 font-normal whitespace-normal [&_svg]:size-5!"
+        >
+          <Icon strokeWidth={1.5} />
+          <span className="flex h-7 items-center text-[0.6875rem]/[14px]">{s.label}</span>
+        </ToggleGroupItem>
+      </span>
     </Tip>
   );
 });
 
 function Styles() {
   const { view } = useApp();
+  const { edit } = useActions();
   const list = useRef<HTMLDivElement>(null);
   const first = useRef(view.style);
   useEffect(() => {
     if (first.current === view.style) return;
     first.current = view.style;
-    const tile = list.current?.querySelector("[aria-pressed=true]");
+    const tile = list.current?.querySelector("[data-state=on]");
     if (tile) settle(tile);
   }, [view.style]);
   return (
-    <div ref={list} className="-mx-1.5 grid grid-cols-3 gap-1 pb-1 [&>span]:flex">
+    <ToggleGroup
+      ref={list}
+      type="single"
+      spacing={1}
+      aria-label="Target"
+      value={view.style}
+      onValueChange={(key) => key && void edit("/style", key)}
+      className="-mx-1 grid w-auto grid-cols-3 items-stretch"
+    >
       {view.styles.map((s) => (
-        <Tile key={s.key} s={s} on={s.key === view.style} />
+        <Tile key={s.key} s={s} />
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 

@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useLayoutEffect, useRef } from "react";
-import { Tooltip } from "radix-ui";
 import { createRoot } from "react-dom/client";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "./app.css";
 import { Panel, Rail } from "./components/Panels";
 import { Preview } from "./components/Preview";
@@ -47,13 +47,7 @@ function Shell() {
         <Panel side="right" />
         <Rail side="right" />
       </div>
-      <Toaster
-        position="bottom-center"
-        offset={48}
-        toastOptions={{
-          className: "!rounded-[6px] !border-edge !bg-raised !font-sans !text-[13px] !text-fg",
-        }}
-      />
+      <Toaster theme="dark" position="bottom-center" offset={44} />
     </div>
   );
 }
@@ -66,9 +60,9 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppProvider>
       <ZoomProvider>
-        <Tooltip.Provider delayDuration={150} disableHoverableContent>
+        <TooltipProvider delayDuration={400} disableHoverableContent>
           <Shell />
-        </Tooltip.Provider>
+        </TooltipProvider>
       </ZoomProvider>
     </AppProvider>
   </StrictMode>,

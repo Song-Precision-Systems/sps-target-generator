@@ -1,6 +1,8 @@
+import { Button } from "@/components/ui/button";
+import { Toggle } from "@/components/ui/toggle";
 import { useActions, useApp } from "../../lib/store";
 import { Choices, FieldRow, Readout, Row, Stack } from "../fields";
-import { Chip, Section } from "../ui";
+import { Section } from "../parts";
 
 const SIZE = ["/grid/square", "/grid/divisions"];
 const EDGES = ["/grid/extent", "/grid/edge"];
@@ -18,12 +20,12 @@ export function GridPane() {
     <>
       <Section title="Squares">
         {square && <FieldRow field={square} />}
-        <Row label="Scale to Angle" help="Sets the grid square to an exact angle at your distance.">
+        <Row label="Scale to Angle" help="Sets the grid square to an exact angle at your distance." narrow>
           <span className="flex gap-1">
             {view.angle_squares.map((v) => (
-              <Chip key={v} className="px-1.5 font-mono" onClick={() => void edit("/grid/square", v)}>
+              <Button key={v} variant="outline" className="tabular-nums" onClick={() => void edit("/grid/square", v)}>
                 {v}
-              </Chip>
+              </Button>
             ))}
           </span>
         </Row>
@@ -44,16 +46,16 @@ export function GridPane() {
           >
             <div className="grid grid-cols-2 gap-1.5">
               {view.fits.map(([n, size]) => (
-                <button
+                <Toggle
                   key={n}
-                  type="button"
-                  aria-pressed={fitted && size === view.square[0]}
+                  variant="outline"
+                  pressed={fitted && size === view.square[0]}
                   onClick={() => void act("fit_grid", { across: n })}
-                  className="flex h-11 flex-col items-center justify-center rounded-[6px] border border-line transition-colors duration-150 hover:border-edge hover:bg-raised aria-pressed:border-bone aria-pressed:bg-bone aria-pressed:text-ink"
+                  className="h-11 flex-col gap-0 tabular-nums"
                 >
-                  <span className="font-mono text-xs/4">{size}</span>
-                  <span className="text-[11px]/[14px] opacity-70">{n} Across</span>
-                </button>
+                  <span className="text-xs/4">{size}</span>
+                  <span className="text-[0.6875rem]/4 font-normal opacity-70">{n} Across</span>
+                </Toggle>
               ))}
             </div>
           </Stack>

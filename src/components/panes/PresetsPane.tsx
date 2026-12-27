@@ -1,7 +1,33 @@
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { FieldDescription } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Item, ItemActions, ItemContent, ItemTitle } from "@/components/ui/item";
 import { useApp } from "../../lib/store";
-import { Button, Chip, Section } from "../ui";
+import { Section } from "../parts";
+
+/** One preset, with what can be done to it underneath. */
+function Entry({ name, children }: { name?: string; children: ReactNode }) {
+  return (
+    <Item variant="outline" size="xs">
+      {name && (
+        <ItemContent className="basis-full">
+          <ItemTitle>{name}</ItemTitle>
+        </ItemContent>
+      )}
+      <ItemActions className="w-full gap-1">{children}</ItemActions>
+    </Item>
+  );
+}
+
+/** A small button for one thing to do to a preset. */
+const Do = ({ name, go }: { name: string; go: () => void }) => (
+  <Button variant="outline" size="sm" onClick={go}>
+    {name}
+  </Button>
+);
 
 /** Save the open target, or bring back a saved one. */
 export function PresetsPane() {
@@ -17,8 +43,6 @@ export function PresetsPane() {
   const copy = async (p: string) => {
     if (await act("copy_preset", { name: p })) toast(`Duplicated ${p}`);
   };
-  const field =
-    "h-8 min-w-0 flex-1 rounded-[4px] border border-line bg-raised px-2.5 text-[13px] text-fg placeholder:text-mute";
   const save = async () => {
     if (await act("save_preset", { name })) {
       toast(`Saved ${name.trim()}`);
@@ -28,27 +52,26 @@ export function PresetsPane() {
   return (
     <>
       <Section title="Save Preset">
-        <form className="flex gap-2 pb-1" onSubmit={(e) => (e.preventDefault(), void save())}>
-          <input
+        <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void save())}>
+          <Input
             ref={box}
             aria-label="Preset name"
             placeholder="Name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className={field}
           />
-          <Button primary type="submit" className="h-8 w-24 px-0">
+          <Button type="submit" className="w-18">
             {taken ? "Replace" : "Save"}
           </Button>
         </form>
       </Section>
       <Section title="Your Presets">
-        {view.presets.length === 0 && <p className="text-[13px] text-dim">None Saved</p>}
-        {view.presets.map((p) => (
-          <div key={p} className="py-2">
-            {renaming === p ? (
+        {view.presets.length === 0 && <FieldDescription>None Saved</FieldDescription>}
+        {view.presets.map((p) =>
+          renaming === p ? (
+            <Entry key={p}>
               <form
-                className="flex items-center gap-1.5"
+                className="flex w-full items-center gap-1"
                 onKeyDown={(e) => {
                   if (e.key !== "Escape") return;
                   e.stopPropagation();
@@ -60,42 +83,40 @@ export function PresetsPane() {
                   if (await act("rename_preset", { from: p, to })) setRenaming(null);
                 }}
               >
-                <input name="to" autoFocus aria-label="New name" defaultValue={p} className={field} />
-                <Chip type="submit">Save</Chip>
-                <Chip onClick={() => setRenaming(null)}>Cancel</Chip>
+                <Input name="to" autoFocus aria-label="New name" defaultValue={p} />
+                <Button type="submit">Save</Button>
+                <Button type="button" variant="outline" onClick={() => setRenaming(null)}>
+                  Cancel
+                </Button>
               </form>
-            ) : (
-              <>
-                <p className="mb-1.5 truncate text-[13px] text-fg">{p}</p>
-                {removing === p ? (
-                  <span className="flex gap-1.5">
-                    <Chip onClick={() => (setRemoving(null), void act("delete_preset", { name: p }))}>
-                      Delete Preset
-                    </Chip>
-                    <Chip onClick={() => setRemoving(null)}>Keep</Chip>
-                  </span>
-                ) : (
-                  <span className="flex gap-1.5">
-                    <Chip onClick={() => void loadPreset(p)}>Load</Chip>
-                    <Chip onClick={() => void copy(p)}>Duplicate</Chip>
-                    <Chip onClick={() => setRenaming(p)}>Rename</Chip>
-                    <Chip onClick={() => setRemoving(p)}>Delete</Chip>
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-        ))}
+            </Entry>
+          ) : removing === p ? (
+            <Entry key={p} name={p}>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => (setRemoving(null), void act("delete_preset", { name: p }))}
+              >
+                Delete Preset
+              </Button>
+              <Do name="Keep" go={() => setRemoving(null)} />
+            </Entry>
+          ) : (
+            <Entry key={p} name={p}>
+              <Do name="Load" go={() => void loadPreset(p)} />
+              <Do name="Duplicate" go={() => void copy(p)} />
+              <Do name="Rename" go={() => setRenaming(p)} />
+              <Do name="Delete" go={() => setRemoving(p)} />
+            </Entry>
+          ),
+        )}
       </Section>
       <Section title="Built In">
         {view.built_in.map((p) => (
-          <div key={p} className="py-2">
-            <p className="mb-1.5 truncate text-[13px] text-fg">{p}</p>
-            <span className="flex gap-1.5">
-              <Chip onClick={() => void loadPreset(p)}>Load</Chip>
-              <Chip onClick={() => void copy(p)}>Duplicate</Chip>
-            </span>
-          </div>
+          <Entry key={p} name={p}>
+            <Do name="Load" go={() => void loadPreset(p)} />
+            <Do name="Duplicate" go={() => void copy(p)} />
+          </Entry>
         ))}
       </Section>
     </>

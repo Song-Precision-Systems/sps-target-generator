@@ -3,13 +3,19 @@
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { Field as Line, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Switch } from "@/components/ui/switch";
 import type { Field, Slide } from "../lib/api";
-import { cn } from "../lib/cn";
 import { useActions, useApp, useSpot } from "../lib/store";
-import { Info, Segmented, Select, Slider, Switch } from "./ui";
+import { Choice, Info, Segmented, ValueSlider } from "./parts";
 
-/** Label on the left, value on the right. An error hangs
-    under the row, so nothing moves while the user is clicking. */
+/** Lights up when it is pointed out, a little wider than what is in it. */
+const SPOT = "relative -mx-2 -my-1 rounded-md px-2 py-1";
+
+/** Label on the left, control on the right. An error hangs under the row, so
+    nothing moves while the user is clicking. */
 export function Row({
   id,
   label,
@@ -18,6 +24,7 @@ export function Row({
   below,
   error,
   htmlFor,
+  narrow,
 }: {
   /** The setting it is for, so that it can be pointed out. */
   id?: string;
@@ -28,27 +35,26 @@ export function Row({
   below?: ReactNode;
   error?: string;
   htmlFor?: string;
+  /** The control is only as wide as it has to be. */
+  narrow?: boolean;
 }) {
   const spot = useSpot<HTMLDivElement>(id);
   return (
-    <div ref={spot} className="relative -mx-2 rounded-[4px] px-2">
-      <div className="flex h-8 items-center justify-between gap-3">
-        <span className="flex shrink-0 items-center gap-1.5">
-          <label htmlFor={htmlFor} className="text-[13px] text-dim">
+    <div ref={spot} className={SPOT}>
+      <Line orientation="horizontal" className="h-7 justify-between">
+        <span className="flex shrink-0 items-center gap-0.5">
+          <FieldLabel htmlFor={htmlFor} className="font-normal">
             {label}
-          </label>
+          </FieldLabel>
           <Info label={label} text={help} />
         </span>
-        {children}
-      </div>
-      {below}
+        <div className={narrow ? "flex min-w-0 justify-end" : "flex w-35 shrink-0"}>{children}</div>
+      </Line>
+      {below && <div className="pt-2.5 pb-1.5">{below}</div>}
       {error && (
-        <p
-          role="alert"
-          className="pointer-events-none absolute top-full right-2 z-10 rounded-[4px] border border-edge bg-raised px-2 py-1 text-xs text-fg"
-        >
+        <FieldError className="pointer-events-none absolute top-8 right-2 z-10 rounded-md bg-popover px-2 py-1 shadow-md ring-1 ring-foreground/10">
           {error}
-        </p>
+        </FieldError>
       )}
     </div>
   );
@@ -63,12 +69,14 @@ export function Stack({ id, label, help, children }: {
 }) {
   const spot = useSpot<HTMLDivElement>(id);
   return (
-    <div ref={spot} className="-mx-2 rounded-[4px] px-2 pb-2">
-      <div className="flex h-8 items-center gap-1.5">
-        <span className="text-[13px] text-dim">{label}</span>
-        <Info label={label} text={help} />
-      </div>
-      {children}
+    <div ref={spot} className={SPOT}>
+      <Line className="gap-1.5">
+        <span className="flex items-center gap-0.5">
+          <FieldTitle className="font-normal">{label}</FieldTitle>
+          <Info label={label} text={help} />
+        </span>
+        {children}
+      </Line>
     </div>
   );
 }
@@ -78,16 +86,15 @@ export function Readout({ label, help, value, same }: {
   label: string;
   help: string;
   value: string;
-  /** The same in another unit, on a line of its own. */
+  /** The same in another unit, after it. */
   same?: string;
 }) {
   return (
-    <Row
-      label={label}
-      help={help}
-      below={same && <p className="-mt-1.5 pb-1.5 text-right font-mono text-xs text-dim select-text">{same}</p>}
-    >
-      <span className="min-w-0 truncate font-mono text-[13px] text-fg select-text">{value}</span>
+    <Row label={label} help={help} narrow>
+      <span className="truncate tabular-nums select-text">
+        {value}
+        {same && <span className="text-muted-foreground"> = {same}</span>}
+      </span>
     </Row>
   );
 }
@@ -114,8 +121,7 @@ export function TextValue({
   placeholder,
   error,
   onError,
-  hug,
-  className,
+  grouped,
 }: {
   id: string;
   htmlId?: string;
@@ -127,9 +133,8 @@ export function TextValue({
   error?: string;
   /** Shows errors; without it they are toasts. */
   onError?: (e: string) => void;
-  /** Exactly as wide as the text. */
-  hug?: boolean;
-  className?: string;
+  /** Next to something else in one box. */
+  grouped?: boolean;
 }) {
   const { view, run } = useApp();
   // What is being typed. Null = show the setting itself.
@@ -201,8 +206,9 @@ export function TextValue({
     return () => el.removeEventListener("wheel", wheel);
   }, [nudge]);
 
+  const Box = grouped ? InputGroupInput : Input;
   return (
-    <input
+    <Box
       ref={input}
       id={htmlId}
       aria-label={label}
@@ -213,7 +219,6 @@ export function TextValue({
       value={text}
       spellCheck={false}
       autoComplete="off"
-      style={hug ? { width: `${Math.max(1, text.length)}ch` } : undefined}
       onChange={(e) => {
         const typed = e.target.value;
         setDraft(typed);
@@ -239,11 +244,7 @@ export function TextValue({
           step.current((e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
         }
       }}
-      className={cn(
-        "-mr-1.5 h-7 min-w-0 flex-1 rounded-[4px] bg-transparent px-1.5 text-right font-mono text-[13px] text-ellipsis text-fg placeholder:text-mute hover:bg-raised focus:bg-raised focus-visible:outline-offset-0",
-        hug && "mr-0 box-content h-6 flex-none px-0 hover:bg-transparent",
-        className,
-      )}
+      className="tabular-nums"
     />
   );
 }
@@ -280,8 +281,7 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
     settle();
   };
   return (
-    <div className="-mt-1 pb-1.5">
-      <Slider
+      <ValueSlider
         label={field.label}
         text={field.value}
         min={min}
@@ -301,7 +301,6 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
           settle();
         }}
       />
-    </div>
   );
 });
 
@@ -310,6 +309,19 @@ export const FieldRow = memo(function FieldRow({ field }: { field: Field }) {
   const { edit } = useActions();
   const [error, setError] = useState("");
   const id = useId();
+  const text = (
+    <TextValue
+      id={field.id}
+      htmlId={id}
+      label={field.label}
+      value={field.value}
+      nudge={field.nudge}
+      error={error}
+      onError={setError}
+      placeholder={field.empty}
+      grouped={field.kind === "color"}
+    />
+  );
   return (
     <Row
       id={field.id}
@@ -318,43 +330,32 @@ export const FieldRow = memo(function FieldRow({ field }: { field: Field }) {
       error={error}
       htmlFor={id}
       below={field.slide && <Slide field={field} slide={field.slide} />}
+      narrow={field.kind === "toggle"}
     >
       {field.kind === "toggle" ? (
         <Switch
           id={id}
-          label={field.label}
-          on={field.value === "true"}
-          onChange={(on) => void edit(field.id, String(on))}
+          aria-label={field.label}
+          checked={field.value === "true"}
+          onCheckedChange={(on) => void edit(field.id, String(on))}
         />
       ) : field.kind === "choice" ? (
-        <Select
+        <Choice
           id={id}
           label={field.label}
           value={field.value}
           options={field.options}
           onChange={(v) => void edit(field.id, v)}
         />
+      ) : field.kind === "color" ? (
+        <InputGroup>
+          <InputGroupAddon>
+            <span aria-hidden className="size-3.5 rounded-sm border" style={{ background: field.value }} />
+          </InputGroupAddon>
+          {text}
+        </InputGroup>
       ) : (
-        <span className="flex min-w-0 flex-1 items-center justify-end gap-1">
-          {field.kind === "color" && (
-            <span
-              aria-hidden
-              className="size-3.5 shrink-0 rounded-[3px] border border-edge"
-              style={{ background: field.value }}
-            />
-          )}
-          <TextValue
-            id={field.id}
-            htmlId={id}
-            label={field.label}
-            value={field.value}
-            nudge={field.nudge}
-            error={error}
-            onError={setError}
-            placeholder={field.empty}
-            className={field.kind === "color" ? "max-w-24" : ""}
-          />
-        </span>
+        text
       )}
     </Row>
   );

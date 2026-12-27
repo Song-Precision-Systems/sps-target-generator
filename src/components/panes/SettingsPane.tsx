@@ -1,8 +1,11 @@
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { FieldDescription } from "@/components/ui/field";
+import { Switch } from "@/components/ui/switch";
 import { useApp } from "../../lib/store";
 import { Row, Stack } from "../fields";
-import { Button, Section, Segmented, Switch } from "../ui";
+import { Section, Segmented } from "../parts";
 
 export function SettingsPane() {
   const { view, act, checkUpdate, open } = useApp();
@@ -20,22 +23,23 @@ export function SettingsPane() {
           label="Rulers"
           help="Shows rulers along the edges of the sheet on screen. They never print."
           htmlFor={rulers}
+          narrow
         >
           <Switch
             id={rulers}
-            label="Rulers"
-            on={view.app.rulers}
-            onChange={(on) => void act("app_setting", { key: "rulers", value: String(on) })}
+            aria-label="Rulers"
+            checked={view.app.rulers}
+            onCheckedChange={(on) => void act("app_setting", { key: "rulers", value: String(on) })}
           />
         </Row>
       </Section>
       <Section title="Updates">
-        <Row label="Check Automatically" help="Looks for a new version when the app starts." htmlFor={id}>
+        <Row label="Check Automatically" help="Looks for a new version when the app starts." htmlFor={id} narrow>
           <Switch
             id={id}
-            label="Check Automatically"
-            on={view.app.auto_check}
-            onChange={(on) => void act("app_setting", { key: "auto_check", value: String(on) })}
+            aria-label="Check Automatically"
+            checked={view.app.auto_check}
+            onCheckedChange={(on) => void act("app_setting", { key: "auto_check", value: String(on) })}
           />
         </Row>
         <Stack
@@ -49,21 +53,21 @@ export function SettingsPane() {
             onChange={(value) => void act("app_setting", { key: "channel", value })}
           />
         </Stack>
-        <Button className="mt-1 w-full" onClick={() => (open("updates"), checkUpdate())}>
+        <Button variant="outline" onClick={() => (open("updates"), checkUpdate())}>
           Check for Updates
         </Button>
       </Section>
       <Section title="Reset">
         {asking ? (
           <>
-            <p className="mb-2.5 text-[13px] text-dim">The open target resets too. Presets stay.</p>
+            <FieldDescription>The open target resets too. Presets stay.</FieldDescription>
             <div className="grid grid-cols-2 gap-2">
-              <Button primary onClick={() => void reset()}>Reset</Button>
-              <Button onClick={() => setAsking(false)}>Cancel</Button>
+              <Button onClick={() => void reset()}>Reset</Button>
+              <Button variant="outline" onClick={() => setAsking(false)}>Cancel</Button>
             </div>
           </>
         ) : (
-          <Button className="w-full" onClick={() => setAsking(true)}>
+          <Button variant="outline" onClick={() => setAsking(true)}>
             Reset Settings to Default
           </Button>
         )}
