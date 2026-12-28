@@ -53,7 +53,8 @@ const RIGHT: [Right, LucideIcon][] = [
 
 /** One button for each section. Pressing the open one closes it. */
 export function Rail({ side }: { side: Side }) {
-  const { left, right, open, close, update } = useApp();
+  const { view, left, right, open, close, update } = useApp();
+  const onLeft = (side === "left") !== view.app.swap_bars;
   const now = side === "left" ? left : right;
   const lit = isInner(now) ? "settings" : now;
   return (
@@ -62,7 +63,7 @@ export function Rail({ side }: { side: Side }) {
       data-side={side}
       className={cn(
         "relative z-40 flex w-11 shrink-0 flex-col items-center gap-1 bg-sidebar py-2",
-        side === "left" ? "line-r" : "line-l",
+        onLeft ? "line-r" : "line-l",
       )}
     >
       {(side === "left" ? LEFT : RIGHT).map(([section, icon]) => (
@@ -70,7 +71,7 @@ export function Rail({ side }: { side: Side }) {
           <IconButton
             icon={icon}
             name={TITLES[section]}
-            side={side === "left" ? "right" : "left"}
+            side={onLeft ? "right" : "left"}
             pressed={lit === section}
             onClick={() => (now === section ? close(side) : open(section))}
           />
@@ -89,11 +90,12 @@ export function Rail({ side }: { side: Side }) {
 
 /** The section that is open on one side. */
 export function Panel({ side }: { side: Side }) {
-  const { left, right, close, back, narrow } = useApp();
+  const { view, left, right, close, back, narrow } = useApp();
   const section = side === "left" ? left : right;
   if (!section) return null;
   const Body = PANES[section];
   const title = TITLES[section];
+  const onLeft = isLeft(section) !== view.app.swap_bars;
   return (
     <aside
       aria-label={title}
@@ -101,9 +103,9 @@ export function Panel({ side }: { side: Side }) {
       // 270px inside, so that halves and thirds of it are whole pixels.
       className={cn(
         "flex w-75.5 shrink-0 flex-col bg-background",
-        isLeft(section) ? "line-r" : "line-l",
+        onLeft ? "line-r" : "line-l",
         narrow && "absolute inset-y-0 z-30",
-        narrow && (isLeft(section) ? "left-11" : "right-11"),
+        narrow && (onLeft ? "left-11" : "right-11"),
       )}
     >
       <header className="flex line-b h-9 shrink-0 items-center justify-between pr-1 pl-4">

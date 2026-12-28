@@ -12,7 +12,7 @@ import { AppProvider, useApp } from "./lib/store";
 import { ZoomProvider } from "./lib/zoom";
 
 function Shell() {
-  const { close, narrow } = useApp();
+  const { view, close, narrow } = useApp();
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (body.current) riseIn([...body.current.children]);
@@ -39,15 +39,19 @@ function Shell() {
       removeEventListener("pointerdown", press);
     };
   }, [close, narrow]);
+  // Keys keep all of it as it was when the bars trade places.
+  const parts = [
+    <Rail key="left" side="left" />,
+    <Panel key="left panel" side="left" />,
+    <Preview key="preview" />,
+    <Panel key="right panel" side="right" />,
+    <Rail key="right" side="right" />,
+  ];
   return (
     <div className="flex h-full flex-col">
       <TitleBar />
       <div ref={body} className="relative flex min-h-0 flex-1">
-        <Rail side="left" />
-        <Panel side="left" />
-        <Preview />
-        <Panel side="right" />
-        <Rail side="right" />
+        {view.app.swap_bars ? parts.reverse() : parts}
       </div>
     </div>
   );

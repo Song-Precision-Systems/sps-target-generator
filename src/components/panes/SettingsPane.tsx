@@ -11,6 +11,7 @@ export function SettingsPane() {
   const { view, act, checkUpdate, open } = useApp();
   const id = useId();
   const rulers = useId();
+  const swap = useId();
   // Null until it is asked once: then the keyboard comes back to the button.
   const [asking, setAsking] = useState<boolean | null>(null);
   const reset = async () => {
@@ -31,6 +32,21 @@ export function SettingsPane() {
             aria-label="Rulers"
             checked={view.app.rulers}
             onCheckedChange={(on) => void act("app_setting", { key: "rulers", value: String(on) })}
+          />
+        </Row>
+      </Section>
+      <Section title="Window">
+        <Row
+          label="Swap Side Bars"
+          help="Puts the left bar on the right and the right bar on the left."
+          htmlFor={swap}
+          narrow
+        >
+          <Switch
+            id={swap}
+            aria-label="Swap Side Bars"
+            checked={view.app.swap_bars}
+            onCheckedChange={(on) => void act("app_setting", { key: "swap_bars", value: String(on) })}
           />
         </Row>
       </Section>

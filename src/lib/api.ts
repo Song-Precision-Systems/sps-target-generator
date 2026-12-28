@@ -83,7 +83,7 @@ export interface View {
   can_redo: boolean;
   presets: string[];
   built_in: string[];
-  app: { auto_check: boolean; channel: "stable" | "beta"; rulers: boolean };
+  app: { auto_check: boolean; channel: "stable" | "beta"; rulers: boolean; swap_bars: boolean };
   notice: string | null;
 }
 

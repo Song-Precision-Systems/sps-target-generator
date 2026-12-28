@@ -6,6 +6,7 @@ import { change, host, type Changes, type UpdateStatus, type View } from "./api"
 import { still } from "./motion";
 import { isInner, isLeft, sectionOf, TITLES, type Left, type Right, type SectionId } from "./sections";
 
+/** Where a bar is unless they are swapped: then each is on the other side. */
 export type Side = "left" | "right";
 type Update =
   | UpdateStatus

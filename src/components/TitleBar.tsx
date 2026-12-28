@@ -36,7 +36,7 @@ function useMenus(): [string, MenuEntry[]][] {
   const panels = !!(left || right);
   const zoom = useZoomMoves();
   const { can_undo, can_redo, built_in, presets } = view;
-  const { rulers } = view.app;
+  const { rulers, swap_bars } = view.app;
   const make = (): [string, MenuEntry[]][] => [
     [
       "File",
@@ -83,6 +83,10 @@ function useMenus(): [string, MenuEntry[]][] {
           name: rulers ? "Hide Rulers" : "Show Rulers",
           go: () => void act("app_setting", { key: "rulers", value: String(!rulers) }),
         },
+        {
+          name: "Swap Side Bars",
+          go: () => void act("app_setting", { key: "swap_bars", value: String(!swap_bars) }),
+        },
       ],
     ],
     [
@@ -111,7 +115,7 @@ function useMenus(): [string, MenuEntry[]][] {
   // Only made again when something in it is different.
   return useMemo(make, [
     act, edit, open, panels, togglePanels, busy, exportSheet, print, checkUpdate, zoom, can_undo,
-    can_redo, built_in, presets, rulers,
+    can_redo, built_in, presets, rulers, swap_bars,
   ]);
 }
 

@@ -24,6 +24,8 @@ pub struct AppSettings {
     pub channel: String,
     /// Along the edges of the preview.
     pub rulers: bool,
+    /// The left and right side bars trade places.
+    pub swap_bars: bool,
 }
 
 impl Default for AppSettings {
@@ -32,6 +34,7 @@ impl Default for AppSettings {
             auto_check: true,
             channel: "stable".into(),
             rulers: true,
+            swap_bars: false,
         }
     }
 }
@@ -473,6 +476,7 @@ impl Session {
         match (key, value) {
             ("auto_check", "true" | "false") => self.app.auto_check = value == "true",
             ("rulers", "true" | "false") => self.app.rulers = value == "true",
+            ("swap_bars", "true" | "false") => self.app.swap_bars = value == "true",
             ("channel", "stable" | "beta") => self.app.channel = value.into(),
             _ => return Err("Unknown setting".into()),
         }
@@ -1030,6 +1034,8 @@ mod tests {
         s.set_app("auto_check", "false").unwrap();
         s.set_app("rulers", "false").unwrap();
         assert!(!s.view().app.rulers);
+        s.set_app("swap_bars", "true").unwrap();
+        assert!(s.view().app.swap_bars);
         let before = s.config.clone();
         s.reset().unwrap();
         assert_eq!(s.config, fresh);
