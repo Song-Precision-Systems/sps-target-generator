@@ -30,6 +30,19 @@ pub struct Count {
     pub targets: Vec<Target>,
     /// The width and height there are for targets.
     pub room: (Nm, Nm),
+    /// The aim point with others all around it, for styles that have one.
+    pub middle: Option<Middle>,
+}
+
+/// The aim point in the middle, which can look different from the others.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Middle {
+    /// Which target it is.
+    pub at: usize,
+    /// The largest it can be without touching another.
+    pub most: Nm,
+    /// Whether it is drawn with settings of its own.
+    pub own: bool,
 }
 
 /// One target that can be placed by hand, and how far it can be changed.
@@ -240,6 +253,19 @@ impl<'a> Draw<'a> {
                 ..Count::default()
             },
             want: Want::Sheet,
+        }
+    }
+
+    /// To draw one target here that looks as `cfg` says.
+    fn like<'b>(&self, cfg: &'b Config) -> Draw<'b> {
+        Draw {
+            cfg,
+            place: Placer::new(cfg, self.place.room),
+            cv: Canvas::new(&cfg.ink),
+            text: self.text,
+            line: cfg.layout.line_weight,
+            count: Count::default(),
+            want: self.want,
         }
     }
 
@@ -604,15 +630,7 @@ impl<'a> Draw<'a> {
         plain.angle_was.clear();
         for (s, label) in cfg.layout.spots.iter().zip(&labels) {
             let own = plain.look(s);
-            let mut one = Draw {
-                cfg: &own,
-                place: Placer::new(&own, self.place.room),
-                cv: Canvas::new(&cfg.ink),
-                text: self.text,
-                line: own.layout.line_weight,
-                count: Count::default(),
-                want: self.want,
-            };
+            let mut one = self.like(&own);
             let c = p(origin.x + s.x, origin.y + s.y);
             let size = one.one();
             let r = one.radius(size);
@@ -692,14 +710,89 @@ impl<'a> Draw<'a> {
             return (cells, reach);
         }
         let one = self.one();
-        cells.iter().for_each(|c| self.note(c.c, one, r, reach));
+        let own = self.middle(&cells, reach, low);
+        let number = [self.longest(cells.len() as i64)];
+        for (i, c) in cells.iter().enumerate() {
+            match &own {
+                Some((at, look)) if *at == i => {
+                    let d = self.like(look);
+                    let (one, r) = (d.one(), d.aim_reach());
+                    let reach = d.under(r, low, d.labelled(r, &number, LabelSide::Below));
+                    self.note(c.c, one, r, reach);
+                }
+                _ => self.note(c.c, one, r, reach),
+            }
+        }
         if self.counting() {
             return (cells, reach);
         }
-        for (c, n) in cells.iter().zip(&self.numbers(cells.len() as i64)) {
-            self.aim_point(c.c, r, low, n);
+        for (i, (c, n)) in cells
+            .iter()
+            .zip(&self.numbers(cells.len() as i64))
+            .enumerate()
+        {
+            match &own {
+                Some((at, look)) if *at == i => {
+                    let mut d = self.like(look);
+                    d.aim_point(c.c, d.aim_reach(), low, n);
+                    self.cv.items.append(&mut d.cv.items);
+                }
+                _ => self.aim_point(c.c, r, low, n),
+            }
         }
         (cells, reach)
+    }
+
+    /// Find the aim point in the middle of the others, which reach `reach`. If
+    /// it has settings of its own, says which one it is and how it looks. The
+    /// others never move for it: one that would touch them is drawn like them.
+    fn middle(&mut self, cells: &[Cell], reach: Reach, low: Option<Nm>) -> Option<(usize, Config)> {
+        let set = &self.cfg.aim.centre;
+        let own = *set != Spot::default();
+        let Some(at) = cells.iter().position(|c| c.middle) else {
+            if own && self.count.short.is_none() {
+                self.count.short = Some("No aim point is in the center".into());
+            }
+            return None;
+        };
+        let look = self.cfg.look(set);
+        let d = self.like(&look);
+        let number = [self.longest(cells.len() as i64)];
+        let (stroke, dot) = (d.aim_stroke(), self.at(look.aim.dot) / 2);
+        let room = match self.cfg.grid.extent {
+            GridExtent::Target => own_grid(self.cfg, &cells[at], reach),
+            GridExtent::Sheet => self.place.room,
+        };
+        let others: Vec<Rect> = cells
+            .iter()
+            .filter(|c| !c.middle)
+            .map(|c| reach.around(c.c))
+            .collect();
+        let fits = |size: Nm| {
+            let r = match look.aim.shape {
+                AimShape::None => dot,
+                _ => (size / 2 + stroke).max(dot),
+            };
+            let all = d.under(r, low, d.labelled(r, &number, LabelSide::Below));
+            is_clear(&[all.around(cells[at].c)], &room, &others)
+        };
+        let (mut most, mut over) = (0, room.w().min(room.h()).max(0) + 1);
+        while over - most > 1 {
+            let half = most + (over - most) / 2;
+            match fits(half) {
+                true => most = half,
+                false => over = half,
+            }
+        }
+        let own = own && {
+            let fit = fits(self.at(look.aim.size));
+            if !fit && self.count.short.is_none() {
+                self.count.short = Some("The center aim point doesn't fit".into());
+            }
+            fit
+        };
+        self.count.middle = Some(Middle { at, most, own });
+        own.then_some((at, look))
     }
 
     fn aim_point(&mut self, c: P, r: Nm, low: Option<Nm>, number: &Option<Label>) {

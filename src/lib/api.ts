@@ -73,7 +73,8 @@ export interface View {
   short: string | null;
   /** Placing targets one by one, for styles that can. `total` is 0 when off. */
   hand: { custom: Field; picked: number; total: number; fields: Field[] } | null;
-  /** Left, top, right and bottom of each of those on this sheet, in inches. */
+  /** Left, top, right and bottom of each target on this sheet, in inches.
+      Empty if they can't be placed one by one. */
   covers: ([number, number, number, number] | null)[];
   /** The size in the converter, and the same in every unit. */
   converter: [string, { label: string; value: string; help: string }[]];
@@ -106,6 +107,8 @@ export interface Changes {
   convert: { text: string };
   add_target: undefined;
   remove_target: undefined;
+  /** To one target, which is first taken out of its rows and columns. */
+  change_target: { target: number; act: "edit" | "duplicate" | "center" | "delete" };
   reorder: { from: string; to: string };
   history: { back: boolean };
   show_page: { page: number };

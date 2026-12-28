@@ -215,6 +215,8 @@ fn everything_clickable_has_a_setting() {
                 for n in 0..count.targets.len() {
                     known.extend(fields::spot(&c, &count, n).into_iter().map(|f| f.id));
                 }
+                // The line under the header is not something to click.
+                known.retain(|id| id != "/sheet/rule_weight");
                 let mut seen = std::collections::HashSet::new();
                 for s in build(&c, "").pages {
                     let paper = Rect {
@@ -240,7 +242,6 @@ fn everything_clickable_has_a_setting() {
                     "/sheet/scale_bars",
                     "/sheet/footer_note",
                     "/sheet/crop_marks",
-                    "/sheet/rule_weight",
                     "/card/fields/0/value",
                 ] {
                     let on_card = id.starts_with("/card") && !c.card.on;

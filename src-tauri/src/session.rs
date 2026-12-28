@@ -7,7 +7,7 @@ use sps_core::convert::{self, Conversion};
 use sps_core::fields::{self, Field};
 use sps_core::hand::{self, Hand};
 use sps_core::help;
-use sps_core::model::{Config, Export, FieldId, Style, Units};
+use sps_core::model::{Config, Export, FieldId, Style, Units, MOST_SPOTS};
 use sps_core::scene::Rect;
 use sps_core::sheet::{self, Shown};
 use sps_core::targets::Count;
@@ -95,6 +95,17 @@ pub enum Step {
     /// One visit to a text box. Each keystroke starts again from how things
     /// were, so passing through "1" on the way to "11" changes nothing else.
     Typing(u32),
+}
+
+/// What to do with one target.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Act {
+    /// Only take it over, so that it can be changed on its own.
+    Edit,
+    Duplicate,
+    Center,
+    Delete,
 }
 
 #[derive(Default)]
@@ -190,8 +201,8 @@ pub struct View {
     short: Option<String>,
     /// Placing targets one by one, for styles that can.
     hand: Option<Hand>,
-    /// What each of those covers on this page, in inches, or null if it is not
-    /// drawn.
+    /// What each target covers on this page, in inches, or null if it is not
+    /// drawn. Empty if they can't be placed one by one.
     covers: Vec<Option<[f64; 4]>>,
     /// The size in the converter, and the same in every unit.
     converter: (String, Vec<Conversion>),
@@ -427,6 +438,24 @@ impl Session {
         self.change(Step::Alone, |c| hand::remove(c, n))
     }
 
+    /// Do something with target `n`. In rows and columns, all of them are first
+    /// taken over as they are, so that only this one changes.
+    pub fn change_target(&mut self, n: usize, act: Act) -> Result<(), String> {
+        let mut pick = n;
+        self.change(Step::Alone, |c| {
+            hand::set_custom(c, true)?;
+            match act {
+                Act::Edit => {}
+                Act::Duplicate => pick = hand::add(c, n)?,
+                Act::Center => hand::to_middle(c, n)?,
+                Act::Delete => hand::remove(c, n)?,
+            }
+            Ok(())
+        })?;
+        self.spot = pick;
+        Ok(())
+    }
+
     pub fn history(&mut self, back: bool) {
         let (from, to) = if back {
             (&mut self.undo, &mut self.redo)
@@ -588,7 +617,8 @@ impl Session {
         // Fewer targets than before, or none placed by hand at all.
         self.spot = self.spot.min(c.layout.spots.len().saturating_sub(1));
         let moved = shown.scene.groups.first().map_or((0, 0), |g| (g.dx, g.dy));
-        let covers = match c.by_hand() {
+        let single = c.style.has_spots() && shown.count.targets.len() <= MOST_SPOTS;
+        let covers = match single {
             true => shown.count.targets.iter(),
             false => [].iter(),
         }
@@ -907,6 +937,47 @@ mod tests {
         assert!(s.view().hand.is_none() && s.view().covers.is_empty());
         set(&mut s, Step::Alone, "/style", "aim_grid").unwrap();
         assert_eq!(s.view().hand.unwrap().total, n);
+    }
+
+    /// Each is one step, and starts from rows and columns without moving the
+    /// others.
+    #[test]
+    fn one_target_changes_on_its_own() {
+        let mut s = Session::default();
+        set(&mut s, Step::Alone, "/style", "aim_grid").unwrap();
+        for (id, value) in [("/layout/rows", "3"), ("/layout/cols", "3")] {
+            set(&mut s, Step::Alone, id, value).unwrap();
+        }
+        let start = s.config.clone();
+        let before = s.view().covers;
+        assert_eq!(before.len(), 9);
+
+        s.change_target(3, Act::Delete).unwrap();
+        let mut left = before.clone();
+        left.remove(3);
+        assert_eq!(s.view().covers, left);
+        s.history(true);
+        assert_eq!(s.config, start);
+
+        s.change_target(0, Act::Center).unwrap();
+        let mut traded = before.clone();
+        traded.swap(0, 4);
+        assert_eq!(s.view().covers, traded);
+        assert_eq!(s.view().hand.unwrap().picked, 0);
+        s.history(true);
+
+        s.change_target(8, Act::Edit).unwrap();
+        assert_eq!(s.view().covers, before);
+        assert_eq!(s.view().hand.unwrap().picked, 8);
+        s.history(true);
+
+        let small = |s: &mut Session| set(s, Step::Alone, "/aim/size", "0.2 in");
+        small(&mut s).unwrap();
+        s.change_target(2, Act::Duplicate).unwrap();
+        assert_eq!(s.view().hand.unwrap().total, 10);
+        assert!(s.change_target(99, Act::Delete).is_err());
+        set(&mut s, Step::Alone, "/style", "steel").unwrap();
+        assert!(s.change_target(0, Act::Delete).is_err());
     }
 
     #[test]

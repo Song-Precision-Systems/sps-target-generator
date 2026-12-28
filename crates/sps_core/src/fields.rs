@@ -201,7 +201,14 @@ fn spot_part(id: &str) -> Option<(usize, &str)> {
     Some((n.parse().ok()?, part))
 }
 
-/// The setting that a target placed by hand has unless it has its own.
+/// The same for the settings that one target can have of its own: those placed
+/// by hand, and the aim point in the middle.
+fn own_part(id: &str) -> Option<&str> {
+    let spot = spot_part(id).map(|(_, part)| part);
+    spot.or_else(|| id.strip_prefix("/aim/centre/"))
+}
+
+/// The setting that a target has unless it has its own.
 fn shared(style: Style, part: &str) -> &'static str {
     match (part, style) {
         ("size", Style::DotDrill) => "/options/dots/largest",
@@ -217,6 +224,15 @@ fn shared(style: Style, part: &str) -> &'static str {
 
 const AIM_SHAPE: Spec = f("/aim/shape", "Aim Point", Choice(AimShape::options));
 const AIM_SIZE: Spec = f("/aim/size", "Aim Size", Measure);
+/// What the aim point in the middle can have of its own.
+const MIDDLE_SHAPE: Spec = f(
+    "/aim/centre/shape",
+    "Center Aim Point",
+    AutoChoice(own_shapes),
+);
+const MIDDLE_SIZE: Spec = f("/aim/centre/size", "Center Aim Size", AutoMeasure);
+const MIDDLE_LINE: Spec = f("/aim/centre/line", "Center Aim Line", AutoPoints(50));
+const MIDDLE_DOT: Spec = f("/aim/centre/dot", "Center Aim Dot", AutoMeasure);
 /// The amount and spacing of aim points.
 const SPREAD: [&str; 4] = [
     "/layout/rows",
@@ -262,6 +278,10 @@ fn style_specs(style: Style) -> &'static [Spec] {
                     f("/options/sight/zero_distance", "Zero Distance", Distance),
                     f("/options/sight/speed", "Bullet Speed", Speed),
                     f("/options/sight/zero_dot", "Dot Size", Measure),
+                    MIDDLE_SHAPE,
+                    MIDDLE_SIZE,
+                    MIDDLE_LINE,
+                    MIDDLE_DOT,
                     NUMBERING,
                 ]
             }
@@ -366,7 +386,19 @@ fn style_specs(style: Style) -> &'static [Spec] {
                 ]
             }
         }
-        Style::AimGrid => const { &[AIM_SHAPE, AIM_SIZE, NUMBERING] },
+        Style::AimGrid => {
+            const {
+                &[
+                    AIM_SHAPE,
+                    AIM_SIZE,
+                    MIDDLE_SHAPE,
+                    MIDDLE_SIZE,
+                    MIDDLE_LINE,
+                    MIDDLE_DOT,
+                    NUMBERING,
+                ]
+            }
+        }
         Style::Ladder => {
             const {
                 &[
@@ -529,9 +561,10 @@ fn slider(
     count: Option<&Count>,
 ) -> Option<(Slider, i64)> {
     let now = all.pointer(id)?;
-    let (target, own) = match spot_part(id) {
-        Some((n, part)) => (count?.targets.get(n), Some(part)),
-        None => (None, None),
+    let own = own_part(id);
+    let target = match spot_part(id) {
+        Some((n, _)) => count?.targets.get(n),
+        None => None,
     };
     // What is on the sheet while a setting is automatic.
     let from = own.map(|part| shared(cfg.style, part));
@@ -568,9 +601,12 @@ fn slider(
             };
             let size = Size::deserialize(used).ok();
             let size = size.unwrap_or(Size::nm(count.map_or(0, apart)));
-            let most = target.filter(|t| own == Some("size") && t.fits);
-            let most = match most {
-                Some(t) => slide::Most::Exactly(t.most),
+            let most = match target {
+                Some(t) => t.fits.then_some(t.most),
+                None => count.and_then(|c| c.middle).map(|m| m.most),
+            };
+            let most = match most.filter(|_| own == Some("size")) {
+                Some(most) => slide::Most::Exactly(most),
                 None => slide::Most::Room(count.map_or((0, 0), |c| c.room)),
             };
             let start = slide::start(cfg, from.unwrap_or(id));
@@ -595,7 +631,7 @@ pub fn slide(cfg: &mut Config, id: &str, to: i64) -> Result<(), String> {
     let spec = find(id).ok_or("Unknown setting")?;
     let all = json_of(cfg);
     // How far it goes can depend on what is on the sheet.
-    let counted = spot_part(id).is_some() || matches!(spec.kind, AutoCount | AutoMeasure | Measure);
+    let counted = own_part(id).is_some() || matches!(spec.kind, AutoCount | AutoMeasure | Measure);
     let count = counted.then(|| count(cfg, cfg.style));
     let known = slider(cfg, &all, (id, spec.kind), count.as_ref());
     let (s, _) = known.ok_or("That has no slider")?;
@@ -604,7 +640,7 @@ pub fn slide(cfg: &mut Config, id: &str, to: i64) -> Result<(), String> {
         Measure | AutoMeasure => {
             // A size keeps its kind of unit; a new one takes the shared one's.
             let own = all.pointer(id).filter(|v| !v.is_null());
-            let from = spot_part(id).and_then(|(_, part)| all.pointer(shared(cfg.style, part)));
+            let from = own_part(id).and_then(|part| all.pointer(shared(cfg.style, part)));
             let size = own.or(from).and_then(|v| Size::deserialize(v).ok());
             json!(size.unwrap_or(Size::nm(0)).with_raw(raw))
         }
@@ -752,8 +788,14 @@ fn has_effect(cfg: &Config, id: &str) -> bool {
     use Style::*;
     let style = cfg.style;
     let shape = cfg.aim.shape;
-    let outlined = !matches!(shape, AimShape::Dot | AimShape::None);
+    let line = |shape| !matches!(shape, AimShape::Dot | AimShape::None);
+    let outlined = line(shape);
+    let middle = cfg.aim.centre.shape.unwrap_or(shape);
     match id {
+        // Placed by hand, it is a target like any other.
+        _ if id.starts_with("/aim/centre/") && cfg.by_hand() => false,
+        "/aim/centre/size" => middle != AimShape::None,
+        "/aim/centre/line" => line(middle),
         "/layout/line_weight" => !matches!(style, SightIn | AimGrid | DotDrill | Blank),
         "/layout/text_size" | "/aim/dot" => style != Blank,
         "/aim/weight" => style != Blank && outlined,
@@ -928,7 +970,7 @@ pub fn nudge(cfg: &mut Config, id: &str, steps: i64) -> Result<(), String> {
     let all = json_of(cfg);
     let mut now = all.pointer(id).ok_or("Unknown setting")?;
     // From what every target has, if this one has nothing of its own.
-    if let (true, Some((_, part))) = (now.is_null(), spot_part(id)) {
+    if let (true, Some(part)) = (now.is_null(), own_part(id)) {
         now = all.pointer(shared(cfg.style, part)).unwrap_or(now);
     }
     let n = now.as_i64().unwrap_or(0);

@@ -3,7 +3,7 @@
 
 use crate::model::{Config, LadderKind, Style};
 use crate::scene::{Canvas, Item, Rect, Role};
-use crate::targets::Count;
+use crate::targets::{Count, Target};
 
 /// Something on the sheet and its setting.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,7 +75,13 @@ pub fn mark(cv: &mut Canvas, cfg: &Config, count: &Count, items: &[Item]) {
             cv.mark(&format!("/layout/spots/{n}/x"), t.covers);
         }
     } else {
-        put(cv, whole(cfg.style), shown.map(|(_, t)| t.covers).collect());
+        // With none around it, it is the only one there is.
+        let middle = count.middle.filter(|_| count.targets.len() > 1);
+        let middle = middle.map(|m| m.at);
+        let (own, rest): (Vec<_>, Vec<_>) = shown.partition(|(n, _)| Some(*n) == middle);
+        let all = |some: Vec<(usize, &Target)>| some.iter().map(|(_, t)| t.covers).collect();
+        put(cv, whole(cfg.style), all(rest));
+        put(cv, "/aim/centre/shape", all(own));
     }
     let mut found: Vec<(&str, Vec<Rect>)> = Vec::new();
     for i in items {

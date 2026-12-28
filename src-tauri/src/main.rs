@@ -55,6 +55,7 @@ fn main() {
             commands::fit_grid,
             commands::add_target,
             commands::remove_target,
+            commands::change_target,
             commands::reorder,
             commands::history,
             commands::show_page,

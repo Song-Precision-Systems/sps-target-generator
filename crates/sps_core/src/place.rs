@@ -168,6 +168,8 @@ pub struct Cell {
     pub c: P,
     /// The space this target may use, centred on it.
     pub room: Rect,
+    /// Whether it is in the middle of the others.
+    pub middle: bool,
 }
 
 /// How many half pitches out the furthest of `at` is, and whether any is an odd
@@ -417,7 +419,12 @@ impl<'a> Placer<'a> {
         let (u, tall) = (self.room, r.up.max(r.down));
         // Only a grid of its own needs to know.
         if self.cfg.grid.extent != GridExtent::Target {
-            return at.iter().map(|&c| Cell { c, room: u }).collect();
+            let one = |&c: &P| Cell {
+                c,
+                room: u,
+                middle: false,
+            };
+            return at.iter().map(one).collect();
         }
         let room = |c: P| {
             let (mut hx, mut hy) = ((c.x - u.x0).min(u.x1 - c.x), (c.y - u.y0).min(u.y1 - c.y));
@@ -433,21 +440,29 @@ impl<'a> Placer<'a> {
             }
             Rect::around(c, hx.max(0), hy.max(0))
         };
-        at.iter().map(|&c| Cell { c, room: room(c) }).collect()
+        let one = |&c: &P| Cell {
+            c,
+            room: room(c),
+            middle: false,
+        };
+        at.iter().map(one).collect()
     }
 
     fn cells(&self, at: &[(i64, i64)], x: (Nm, Nm), y: (Nm, Nm), r: Reach) -> Vec<Cell> {
         let (mid, u) = (self.origin(), self.room);
-        let mut on: Vec<P> = at
+        let mut on: Vec<(P, bool)> = at
             .iter()
-            .map(|&(i, j)| p(mid.x + i * (x.0 / 2), mid.y + j * (y.0 / 2) + y.1))
+            .map(|&(i, j)| {
+                let c = p(mid.x + i * (x.0 / 2), mid.y + j * (y.0 / 2) + y.1);
+                (c, (i, j) == (0, 0))
+            })
             .collect();
-        on.retain(|c| u.contains(&r.around(*c)));
+        on.retain(|(c, _)| u.contains(&r.around(*c)));
         // Those left off the sheet take no room from the ones on it.
-        let one_col = on.iter().all(|c| c.x == on[0].x);
-        let one_row = on.iter().all(|c| c.y == on[0].y);
+        let one_col = on.iter().all(|(c, _)| c.x == on[0].0.x);
+        let one_row = on.iter().all(|(c, _)| c.y == on[0].0.y);
         on.into_iter()
-            .map(|c| {
+            .map(|(c, middle)| {
                 let half = |pitch: Nm, single: bool| match single {
                     true => Nm::MAX,
                     false => (pitch - GAP) / 2,
@@ -457,6 +472,7 @@ impl<'a> Placer<'a> {
                 Cell {
                     c,
                     room: Rect::around(c, hx, hy),
+                    middle,
                 }
             })
             .collect()

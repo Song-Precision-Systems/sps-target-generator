@@ -1,7 +1,7 @@
 //! What the window can ask for. Each command is a thin call into the core.
 
 use crate::platform::{Host, Platform, Printed};
-use crate::session::{field_id, today, Session, Step, View};
+use crate::session::{field_id, today, Act, Session, Step, View};
 use crate::store;
 use serde::Serialize;
 use sps_core::fields;
@@ -105,6 +105,11 @@ pub fn add_target(s: Shared) -> Reply<View> {
 #[tauri::command]
 pub fn remove_target(s: Shared) -> Reply<View> {
     then(&s, |s| s.remove_target())
+}
+
+#[tauri::command]
+pub fn change_target(s: Shared, target: usize, act: Act) -> Reply<View> {
+    then(&s, |s| s.change_target(target, act))
 }
 
 #[tauri::command]

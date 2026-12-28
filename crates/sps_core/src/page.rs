@@ -280,11 +280,6 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
         }
     }
     parts.iter().for_each(|(id, at)| cv.mark(id, *at));
-    let at = Rect {
-        y0: rule,
-        ..line(r.x0, r.x1)
-    };
-    cv.mark("/sheet/rule_weight", at);
     cv.line(Role::Header, p(r.x0, rule), p(r.x1, rule), s.rule_weight);
 }
 

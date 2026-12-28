@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
+import type { View } from "../../lib/api";
 import { useActions, useApp } from "../../lib/store";
 import { Choices, FieldRow, Readout, Row, Stack } from "../Fields";
 import { Section } from "../Controls";
@@ -7,8 +9,20 @@ import { Section } from "../Controls";
 const SIZE = ["/grid/square", "/grid/divisions"];
 const EDGES = ["/grid/extent", "/grid/edge"];
 
+/** The sizes to choose from. They stay where they are while one of them is in
+    use, or pressing one over and over would go on to ever smaller squares. */
+function useFits(view: View) {
+  const shown = useRef(view.fits);
+  const now = new Map(view.fits);
+  const same = shown.current.filter(([n, size]) => now.get(n) === size);
+  const other = shown.current.some(([n, size]) => now.has(n) && now.get(n) !== size);
+  if (other || !same.some(([, size]) => size === view.square[0])) shown.current = view.fits;
+  return shown.current;
+}
+
 export function GridPane() {
   const { view } = useApp();
+  const fits = useFits(view);
   const { act, edit } = useActions();
   const find = (id: string) => view.grid.find((f) => f.id === id);
   const [square, divisions, extent, edge, distance] = [...SIZE, ...EDGES, "/distance"].map(find);
@@ -39,13 +53,13 @@ export function GridPane() {
         {distance && <FieldRow field={distance} />}
       </Section>
       <Section title="Fit to Sheet">
-        {view.fits.length > 0 && (
+        {fits.length > 0 && (
           <Stack
             label="Fill the Width"
             help="Changes the square size so that whole squares reach from side to side with nothing cut off."
           >
             <div className="grid grid-cols-2 gap-2">
-              {view.fits.map(([n, size]) => (
+              {fits.map(([n, size]) => (
                 <Toggle
                   key={n}
                   variant="outline"

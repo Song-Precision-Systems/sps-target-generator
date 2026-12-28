@@ -183,6 +183,76 @@ fn sizes_and_outlines_are_exact() {
     }
 }
 
+/// The aim point in the middle is as large as it says, up to where it would
+/// touch another, and the ones around it never move.
+#[test]
+fn the_middle_changes_on_its_own() {
+    for style in [Style::SightIn, Style::AimGrid] {
+        for extent in ["sheet", "target"] {
+            for zero in ["false", "true"] {
+                let mut c = Config::with_style(style);
+                set(&mut c, "/grid/extent", extent).unwrap();
+                set(&mut c, "/options/sight/zero", zero).unwrap();
+                // Close enough to need a zeroing dot.
+                set(&mut c, "/distance", "25 yd").unwrap();
+                set(&mut c, "/aim/size", "0.5 in").unwrap();
+                set(&mut c, "/layout/rows", "3").unwrap();
+                set(&mut c, "/layout/cols", "3").unwrap();
+                let name = format!("{style:?} {extent} {zero}");
+                let start = count(&c, style);
+                assert_eq!(start.targets.len(), 9, "{name}");
+                let middle = start.middle.unwrap();
+                assert!(middle.at == 4 && !middle.own, "{name}");
+                assert!(middle.most >= start.targets[4].size, "{name}");
+                for shape in ["auto", "dot", "square", "cross", "ring", "diamond"] {
+                    set(&mut c, "/aim/centre/shape", shape).unwrap();
+                    set(&mut c, "/aim/centre/line", "3").unwrap();
+                    set(&mut c, "/aim/centre/dot", "0").unwrap();
+                    let most = count(&c, style).middle.unwrap().most / 2 * 2;
+                    for size in [7 * MM, IN / 2, most] {
+                        c.aim.centre.size = Some(Size::nm(size));
+                        let now = count(&c, style);
+                        assert!(now.short.is_none() && now.middle.unwrap().own, "{name}");
+                        for (i, (a, b)) in now.targets.iter().zip(&start.targets).enumerate() {
+                            assert!(i == 4 || a == b, "{name}");
+                        }
+                        let t = &now.targets[4];
+                        assert_eq!((t.x, t.y), (start.targets[4].x, start.targets[4].y));
+                        let at = |i: &Item| {
+                            i.role == Role::Aim && i.bounds().centre() == t_centre(&c, t)
+                        };
+                        let all = items(&c);
+                        let drawn = all.iter().find(|i| at(i)).unwrap().bounds();
+                        assert_eq!(drawn.w(), size, "{name} {shape}");
+                        // By hand it is still the same sheet.
+                        let mut hand = c.clone();
+                        custom(&mut hand);
+                        assert_eq!(svg(&hand), svg(&c), "{name} {shape}");
+                    }
+                    // Too large: said so, and drawn like the others.
+                    c.aim.centre.size = Some(Size::nm(most + 2));
+                    let over = count(&c, style);
+                    assert!(over.short.is_some(), "{name} {shape}");
+                    assert_eq!(over.targets, start.targets, "{name} {shape}");
+                }
+            }
+        }
+    }
+    // With an even number nothing is in the middle.
+    let mut c = Config::with_style(Style::AimGrid);
+    set(&mut c, "/layout/rows", "2").unwrap();
+    set(&mut c, "/layout/cols", "2").unwrap();
+    assert_eq!(count(&c, c.style).short, None);
+    set(&mut c, "/aim/centre/shape", "dot").unwrap();
+    assert!(count(&c, c.style).short.is_some());
+}
+
+/// Where a target is on the page.
+fn t_centre(c: &Config, t: &Target) -> P {
+    let mid = middle(c);
+    p(mid.x + t.x, mid.y + t.y)
+}
+
 /// Changing one target leaves every other one as it was.
 #[test]
 fn only_the_picked_target_changes() {

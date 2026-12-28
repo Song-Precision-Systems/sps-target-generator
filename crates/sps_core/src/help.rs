@@ -103,6 +103,10 @@ pub fn field(id: &str) -> &'static str {
         "/aim/weight" => "Thickness of the aim point's outline.",
         "/aim/filled" => "Prints the aim point solid instead of as an outline.",
         "/aim/dot" => "Size of the dot in the middle of the aim point. 0 leaves it off.",
+        "/aim/centre/shape" => "The shape of the aim point in the middle. Auto matches the ones around it.",
+        "/aim/centre/size" => "How wide the aim point in the middle is. Auto matches the ones around it, and they stay where they are.",
+        "/aim/centre/line" => "Thickness of the outline of the aim point in the middle. Auto matches the ones around it.",
+        "/aim/centre/dot" => "Size of the dot inside the aim point in the middle. Auto matches the ones around it. 0 leaves it off.",
         "/ink" => "Color of everything except the grid, such as #000000.",
 
         "/options/sight/fill" => "Fills the sheet with aim points. Off prints just one.",

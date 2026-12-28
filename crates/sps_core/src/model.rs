@@ -81,7 +81,7 @@ choices!(AimShape {
     Dot = "Dot",
     Square = "Square",
     Cross = "Cross",
-    Ring = "Ring",
+    Ring = "Circle",
     None = "None",
 });
 choices!(DotOrder {
@@ -303,6 +303,9 @@ pub struct Aim {
     pub filled: bool,
     /// Dot at the exact centre; 0 = none.
     pub dot: Size,
+    /// What the one in the middle of the others has of its own. Its place is
+    /// not used.
+    pub centre: Spot,
 }
 
 impl Default for Aim {
@@ -313,6 +316,7 @@ impl Default for Aim {
             weight: 2000,
             filled: false,
             dot: Size::thou(130),
+            centre: Spot::default(),
         }
     }
 }
@@ -1051,7 +1055,7 @@ impl Config {
         l.text_size = l.text_size.clamp(4_000, 72_000);
         l.spots.truncate(MOST_SPOTS);
         l.custom &= !l.spots.is_empty();
-        for s in &mut l.spots {
+        for s in l.spots.iter_mut().chain([&mut self.aim.centre]) {
             clamp(&mut s.x, -LARGEST, LARGEST);
             clamp(&mut s.y, -LARGEST, LARGEST);
             if let Some(size_of) = &mut s.size {
@@ -1194,7 +1198,7 @@ impl StyleState {
         {
             convert(s, unit);
         }
-        for s in &mut self.layout.spots {
+        for s in self.layout.spots.iter_mut().chain([&mut self.aim.centre]) {
             for s in [&mut s.size, &mut s.dot].into_iter().flatten() {
                 convert(s, unit);
             }

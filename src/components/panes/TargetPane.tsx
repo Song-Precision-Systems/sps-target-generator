@@ -94,7 +94,8 @@ const ZEROING = [
 export function TargetPane() {
   const { view } = useApp();
   const all = view.options.filter((f) => !f.id.startsWith("/layout/") || TEXT_AND_INK.includes(f.id));
-  const aim = (f: Field) => f.id.startsWith("/aim/");
+  const middle = (f: Field) => f.id.startsWith("/aim/centre/");
+  const aim = (f: Field) => f.id.startsWith("/aim/") && !middle(f);
   const looks = (f: Field) => TEXT_AND_INK.includes(f.id);
   const zeroing = (f: Field) => ZEROING.includes(f.id);
   const group = (title: string, fields: Field[]) =>
@@ -110,8 +111,9 @@ export function TargetPane() {
       <Section>
         <Styles />
       </Section>
-      {group(view.title, all.filter((f) => !aim(f) && !looks(f) && !zeroing(f)))}
+      {group(view.title, all.filter((f) => !aim(f) && !middle(f) && !looks(f) && !zeroing(f)))}
       {group("Aim Point", all.filter(aim))}
+      {group("Center Aim Point", all.filter(middle))}
       {group("Zeroing", all.filter(zeroing))}
       {group("Text and Ink", all.filter(looks))}
     </>

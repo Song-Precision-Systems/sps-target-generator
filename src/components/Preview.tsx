@@ -7,10 +7,13 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { host, type LengthUnit, type View } from "../lib/api";
+import { host, type Changes, type LengthUnit, type View } from "../lib/api";
 import { fadeIn, glide, still } from "../lib/motion";
 import { useApp } from "../lib/store";
 import { clampZoom, useZoom } from "../lib/zoom";
@@ -103,13 +106,17 @@ function forScreen(svg: string, scale: number) {
 }
 
 /** One page as an image. A new drawing fades in over the old one. `step` is
-    about how many screen pixels there are for each unit of the drawing. */
+    about how many screen pixels there are for each unit of the drawing.
+    While one is still being painted only the latest waits, so quick changes
+    never pile up. */
 const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: string; step: number }) {
   // The drawing on show, then the one it covers.
   const [urls, setUrls] = useState<string[]>([]);
   const live = useRef(new Set<string>());
   const drawing = useMemo(() => forScreen(svg, step), [svg, step]);
   const drawn = useRef("");
+  const painting = useRef(false);
+  const waiting = useRef<string | null>(null);
   // Let go of drawings that are no longer on show.
   useEffect(() => {
     live.current.forEach((url) => {
@@ -118,6 +125,22 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
       live.current.delete(url);
     });
   }, [urls]);
+  const show = useCallback((drawing: string) => {
+    painting.current = true;
+    const url = URL.createObjectURL(new Blob([drawing], { type: "image/svg+xml" }));
+    live.current.add(url);
+    setUrls(([old]) => (old && live.current.has(old) ? [url, old] : [url]));
+  }, []);
+  /** The frame after the next one starts once this drawing is on screen. */
+  const painted = () =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        painting.current = false;
+        const next = waiting.current;
+        waiting.current = null;
+        if (next !== null) show(next);
+      }),
+    );
   useEffect(() => {
     let latest = true;
     // Finding the zoom that fits can take a few tries before anything is
@@ -125,20 +148,21 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
     queueMicrotask(() => {
       if (!latest || drawn.current === drawing) return;
       drawn.current = drawing;
-      const url = URL.createObjectURL(new Blob([drawing], { type: "image/svg+xml" }));
-      live.current.add(url);
-      setUrls(([old]) => (old && live.current.has(old) ? [url, old] : [url]));
+      if (painting.current) waiting.current = drawing;
+      else show(drawing);
     });
     return () => {
       latest = false;
     };
-  }, [drawing]);
+  }, [drawing, show]);
   useEffect(() => {
     const all = live.current;
     return () => {
       all.forEach((url) => URL.revokeObjectURL(url));
       all.clear();
       drawn.current = "";
+      painting.current = false;
+      waiting.current = null;
     };
   }, []);
 
@@ -157,6 +181,7 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
           if (i) return;
           if (urls.length > 1) fadeIn(e.currentTarget);
           settle(url);
+          painted();
         }}
         className="absolute inset-0 size-full"
       />
@@ -312,6 +337,18 @@ function hitAt(view: View, x: number, y: number, scale: number): Hit | null {
       rank = [kind, area];
     }
   }
+  return best;
+}
+
+/** The target under a point of the sheet, by its number. */
+function targetAt(view: View, x: number, y: number): number | null {
+  let best: number | null = null;
+  let least = Infinity;
+  view.covers.forEach((box, n) => {
+    if (!box || x < box[0] || x > box[2] || y < box[1] || y > box[3]) return;
+    const area = (box[2] - box[0]) * (box[3] - box[1]);
+    if (area < least) [best, least] = [n, area];
+  });
   return best;
 }
 
@@ -601,6 +638,21 @@ export function Preview() {
     };
   }, [jump]);
 
+  /** The target the menu is for. It keeps its frame while the menu is open. */
+  const [chosen, setChosen] = useState(0);
+  const menu = useRef(false);
+  const onMenu = (e: React.MouseEvent) => {
+    const p = paper.current?.getBoundingClientRect();
+    const n = p && targetAt(view, ((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h);
+    const box = n != null && view.covers[n];
+    if (!box || covered || held) return e.preventDefault();
+    setChosen(n);
+    menu.current = true;
+    point.current({ id: `/layout/spots/${n}/x`, label: `Target ${n + 1}`, box });
+  };
+  const change = (what: Changes["change_target"]["act"]) => () =>
+    act("change_target", { target: chosen, act: what });
+
   /** Where the button went down, while it could still be a click. */
   const press = useRef<[number, number] | null>(null);
   /** Open the setting for what is under the pointer. */
@@ -624,69 +676,100 @@ export function Preview() {
   return (
     <main className="@container flex min-w-0 flex-1 flex-col">
       <Toolbar />
-      <div
-        ref={area}
-        tabIndex={-1}
-        className="canvas min-h-0 flex-1 overflow-auto"
-        style={{ cursor: held ? "grabbing" : space ? "grab" : undefined }}
-        onPointerDown={(e) => {
-          const a = e.currentTarget.getBoundingClientRect();
-          const onBar = e.clientX - a.x >= room[0] || e.clientY - a.y >= room[1];
-          if (e.button > 1 || onBar || covered) return;
-          grab.current = [e.clientX, e.clientY];
-          press.current = e.button === 0 && !space ? grab.current : null;
-          if (!press.current) setHeld(true);
-          e.currentTarget.setPointerCapture(e.pointerId);
+      <ContextMenu
+        onOpenChange={(on) => {
+          menu.current = on;
+          if (!on) point.current(null);
         }}
-        onPointerMove={(e) => {
-          const from = grab.current;
-          const start = press.current;
-          if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 4) {
-            press.current = null;
-            point.current(null);
-            setHeld(true);
-          }
-          if (from) {
-            e.currentTarget.scrollLeft -= e.clientX - from[0];
-            e.currentTarget.scrollTop -= e.clientY - from[1];
-            grab.current = [e.clientX, e.clientY];
-          }
-          const p = paper.current?.getBoundingClientRect();
-          if (!p) return;
-          const [cx, cy] = [((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h];
-          const hit = hitAt(view, cx, cy, pw / w);
-          report.current(hit && [cx, cy]);
-          if (held) return;
-          point.current(space ? null : hit);
-          e.currentTarget.toggleAttribute("data-hit", !!hit);
-        }}
-        onPointerUp={(e) => {
-          if (press.current) pick(e);
-          press.current = null;
-        }}
-        onLostPointerCapture={drop}
-        onPointerLeave={() => (report.current(null), point.current(null))}
       >
-        <div className="relative" style={{ width: x + pw + EDGE, height: y + ph + EDGE }}>
+        <ContextMenuTrigger asChild onContextMenu={onMenu}>
           <div
-            ref={paper}
-            className="absolute bg-white"
-            style={{ left: x, top: y, width: pw, height: ph }}
+            ref={area}
+            tabIndex={-1}
+            className="canvas min-h-0 flex-1 overflow-auto"
+            style={{ cursor: held ? "grabbing" : space ? "grab" : undefined }}
+            onPointerDown={(e) => {
+              const a = e.currentTarget.getBoundingClientRect();
+              const onBar = e.clientX - a.x >= room[0] || e.clientY - a.y >= room[1];
+              if (e.button > 1 || onBar || covered) return;
+              grab.current = [e.clientX, e.clientY];
+              press.current = e.button === 0 && !space ? grab.current : null;
+              if (!press.current) setHeld(true);
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              const from = grab.current;
+              const start = press.current;
+              if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 4) {
+                press.current = null;
+                point.current(null);
+                setHeld(true);
+              }
+              if (from) {
+                e.currentTarget.scrollLeft -= e.clientX - from[0];
+                e.currentTarget.scrollTop -= e.clientY - from[1];
+                grab.current = [e.clientX, e.clientY];
+              }
+              const p = paper.current?.getBoundingClientRect();
+              if (!p) return;
+              const [cx, cy] = [((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h];
+              const hit = hitAt(view, cx, cy, pw / w);
+              report.current(hit && [cx, cy]);
+              if (held || menu.current) return;
+              point.current(space ? null : hit);
+              e.currentTarget.toggleAttribute("data-hit", !!hit);
+            }}
+            onPointerUp={(e) => {
+              if (press.current) pick(e);
+              press.current = null;
+            }}
+            onLostPointerCapture={drop}
+            onPointerLeave={() => {
+              report.current(null);
+              if (!menu.current) point.current(null);
+            }}
           >
-            <Sheet svg={view.svg} label={view.title} step={step} />
-            {section === "layout" && view.hand && view.hand.total > 0 && (
-              <Picked box={view.covers[view.hand.picked] ?? null} w={w} h={h} />
-            )}
-            <Hover report={point} scale={pw / w} />
-            {ruler > 0 && (
-              <>
-                <Ruler length={w} size={pw} unit={view.length_unit} from={left} to={right} />
-                <Ruler down length={h} size={ph} unit={view.length_unit} from={top} to={bottom} />
-              </>
-            )}
+            <div className="relative" style={{ width: x + pw + EDGE, height: y + ph + EDGE }}>
+              <div
+                ref={paper}
+                className="absolute bg-white"
+                style={{ left: x, top: y, width: pw, height: ph }}
+              >
+                <Sheet svg={view.svg} label={view.title} step={step} />
+                {section === "layout" && view.hand && view.hand.total > 0 && (
+                  <Picked box={view.covers[view.hand.picked] ?? null} w={w} h={h} />
+                )}
+                <Hover report={point} scale={pw / w} />
+                {ruler > 0 && (
+                  <>
+                    <Ruler length={w} size={pw} unit={view.length_unit} from={left} to={right} />
+                    <Ruler down length={h} size={ph} unit={view.length_unit} from={top} to={bottom} />
+                  </>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-40" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <ContextMenuItem
+            onSelect={() =>
+              void change("edit")().then((ok) => ok && goTo(`/layout/spots/${chosen}/x`))
+            }
+          >
+            Edit
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={change("duplicate")}>Duplicate</ContextMenuItem>
+          <ContextMenuItem onSelect={change("center")}>Center on Sheet</ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            variant="destructive"
+            disabled={view.covers.length < 2}
+            onSelect={change("delete")}
+          >
+            Delete
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       <StatusBar report={report} />
     </main>
   );

@@ -51,7 +51,8 @@ pub fn set_custom(cfg: &mut Config, on: bool) -> Result<(), String> {
     if !cfg.style.has_spots() {
         return Err("These targets can't be placed one by one".into());
     }
-    let targets = page::count(cfg).targets;
+    let count = page::count(cfg);
+    let targets = count.targets;
     if targets.is_empty() {
         return Err("There are no targets to place".into());
     }
@@ -60,19 +61,24 @@ pub fn set_custom(cfg: &mut Config, on: bool) -> Result<(), String> {
             "Up to {MOST_SPOTS} targets can be placed one by one"
         ));
     }
+    // The one in the middle may already have settings of its own.
+    let middle = count.middle.filter(|m| m.own).map(|m| m.at);
     // Sizes that differ, as in a dot drill, become each target's own.
-    let shared = match cfg.style {
-        Style::DotDrill => cfg.options.dots.largest.at(cfg.distance) / 2 * 2,
-        _ => targets[0].size,
-    };
-    let same = targets.iter().all(|t| t.size == shared);
-    let spot = |t: &Target| Spot {
+    let shared = cfg.options.dots.largest.at(cfg.distance) / 2 * 2;
+    let same = cfg.style != Style::DotDrill || targets.iter().all(|t| t.size == shared);
+    let spot = |(n, t): (usize, &Target)| Spot {
         x: t.x,
         y: t.y,
-        size: (!same).then(|| Size::nm(t.size)),
-        ..Spot::default()
+        ..match Some(n) == middle {
+            true => cfg.aim.centre.clone(),
+            false => Spot {
+                size: (!same).then(|| Size::nm(t.size)),
+                ..Spot::default()
+            },
+        }
     };
-    cfg.layout.spots = targets.iter().map(spot).collect();
+    let spots = targets.iter().enumerate().map(spot).collect();
+    cfg.layout.spots = spots;
     cfg.layout.custom = true;
     Ok(())
 }
@@ -114,6 +120,25 @@ pub fn remove(cfg: &mut Config, n: usize) -> Result<(), String> {
     }
     spots.remove(n);
     Ok(())
+}
+
+/// Put target `n` in the middle. One that is there already trades places with
+/// it.
+pub fn to_middle(cfg: &mut Config, n: usize) -> Result<(), String> {
+    let spots = &mut cfg.layout.spots;
+    let from = spots.get(n).ok_or("That target is gone")?;
+    let from = (from.x, from.y);
+    if let Some(s) = spots.iter_mut().find(|s| (s.x, s.y) == (0, 0)) {
+        (s.x, s.y) = from;
+    }
+    (spots[n].x, spots[n].y) = (0, 0);
+    let targets = page::count(cfg).targets;
+    let (t, others) = (targets[n].covers, targets.iter().enumerate());
+    let mut others = others.filter(|(i, o)| *i != n && o.fits);
+    match targets[n].fits && !others.any(|(_, o)| o.covers.touches(&t)) {
+        true => Ok(()),
+        false => Err("There is no room in the center".into()),
+    }
 }
 
 /// The clear place nearest the middle for a target like `t`: on whole squares

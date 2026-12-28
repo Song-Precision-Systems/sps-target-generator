@@ -558,7 +558,7 @@ fn scramble(v: &mut Value, next: &mut dyn FnMut() -> u64) {
         }
         Value::Object(o) => o
             .iter_mut()
-            .filter(|(k, _)| *k != "stash")
+            .filter(|(k, _)| !matches!(k.as_str(), "stash" | "centre"))
             .for_each(|(_, v)| scramble(v, next)),
         Value::Array(a) => a.iter_mut().for_each(|v| scramble(v, next)),
         _ if !next().is_multiple_of(3) => {}
@@ -612,6 +612,12 @@ fn random(seed: u64) -> Config {
     o.steel.shape = pick(PlateShape::ALL, next());
     o.rack.shape = pick(PlateShape::ALL, next());
     c.export.ladder_pages = c.export.ladder_pages.min(3);
+    // The aim point in the middle has some settings of its own, or none.
+    let (n, own) = (next(), &mut c.aim.centre);
+    own.shape = (n % 4 == 1).then(|| pick(AimShape::ALL, next()));
+    own.size = (n % 8 >= 5).then(|| Size::nm((next() % (3 * IN as u64)) as Nm));
+    own.line = (n % 16 >= 11).then(|| (next() % 9_000) as u32);
+    own.dot = (n % 32 >= 21).then(|| Size::nm((next() % IN as u64) as Nm));
     c.clean();
     c
 }
