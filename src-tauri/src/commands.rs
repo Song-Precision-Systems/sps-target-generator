@@ -174,6 +174,11 @@ pub fn app_setting(s: Shared, key: String, value: String) -> Reply<View> {
     then(&s, |s| s.set_app(&key, &value))
 }
 
+#[tauri::command]
+pub fn keep_panels(s: Shared, left: Option<String>, right: Option<String>) {
+    open(&s).keep_panels(left, right);
+}
+
 fn render(cfg: &Config, pages: &[Scene]) -> Reply<Vec<Vec<u8>>> {
     match cfg.export.format {
         Format::Pdf => Ok(vec![export_engine::pdf(pages, cfg.export.copies as usize)?]),

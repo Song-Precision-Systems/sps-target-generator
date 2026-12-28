@@ -1,10 +1,11 @@
-use super::{Platform, Printed};
+use super::{data_dir, Platform, Printed};
 use core_engine::model::{Config, PaperSize};
 use core_engine::scene::Scene;
 use core_engine::units::{trim, IN, MM};
 use export_engine::Raster;
 use std::ffi::c_void;
 use std::ops::{Deref, DerefMut};
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -26,7 +27,39 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub struct Windows;
 
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".check-{}", std::process::id()));
+    std::fs::create_dir_all(dir)
+        .and_then(|_| std::fs::write(&probe, []))
+        .and_then(|_| std::fs::remove_file(&probe))
+        .is_ok()
+}
+
+fn local() -> PathBuf {
+    directories::BaseDirs::new()
+        .map(|d| d.data_local_dir().to_path_buf())
+        .unwrap_or_default()
+}
+
 impl Platform for Windows {
+    fn home() -> PathBuf {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.join("data")))
+            .filter(|dir| writable(dir))
+            .unwrap_or_else(|| local().join("SPS Target Generator").join("data"))
+    }
+
+    fn cache_dir() -> Option<PathBuf> {
+        Some(data_dir().join("cache"))
+    }
+
+    fn remove_old_cache(identifier: &str) {
+        let old = local().join(identifier);
+        let _ = std::fs::remove_dir_all(old.join("EBWebView"));
+        let _ = std::fs::remove_dir(old);
+    }
+
     fn print(
         window: &WebviewWindow,
         name: &str,

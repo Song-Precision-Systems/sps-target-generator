@@ -108,16 +108,10 @@ interface Open {
 }
 const OPEN: Open = { left: "target", right: null };
 const NONE: Open = { left: null, right: null };
-const MEMORY = "panels";
 
-function remembered(): Open {
-  try {
-    const { left, right } = JSON.parse(localStorage.getItem(MEMORY) ?? "") as Open;
-    const known = (s: string | null) => s === null || s in TITLES;
-    if (known(left) && known(right)) return { left, right };
-  } catch {
-  }
-  return OPEN;
+function panels({ left_panel: left, right_panel: right }: View["app"]): Open {
+  const known = (s: string | null) => s === null || s in TITLES;
+  return known(left) && known(right) ? ({ left, right } as Open) : OPEN;
 }
 
 function useNarrow() {
@@ -135,7 +129,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<View | null>(null);
   const [failed, setFailed] = useState("");
   const narrow = useNarrow();
-  const [wide, setWide] = useState(remembered);
+  const [wide, setWide] = useState(OPEN);
   const [over, setOver] = useState(NONE);
   const [presetCalls, setPresetCalls] = useState(0);
   const past = useRef<SectionId[]>([]);
@@ -156,6 +150,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const next = await (command === "view" ? first : change(command, args));
       if (next.notice) complain(next.notice);
+      if (command === "view") setWide(panels(next.app));
       if (n > shown.current) {
         shown.current = n;
         setView((old) => (old ? { ...keep(old, next) } : next));
@@ -225,7 +220,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [open],
   );
-  useEffect(() => localStorage.setItem(MEMORY, JSON.stringify(wide)), [wide]);
+  const ready = view !== null;
+  useEffect(() => {
+    if (ready) void host.keepPanels(wide.left, wide.right).catch(complain);
+  }, [ready, wide]);
   useEffect(() => setOver(NONE), [narrow]);
   const { left, right } = narrow ? over : wide;
   useEffect(() => {

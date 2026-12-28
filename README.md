@@ -53,6 +53,23 @@ Your printer has the last word, so check it:
 2. Measure the 1 in and 25 mm bars at the bottom of the sheet with a ruler.
 3. For a closer look, print the calibration sheet from the Help menu.
 
+## Files
+
+Everything the app needs is in the folder you install it to, which is `%LOCALAPPDATA%\SPS Target Generator` unless you pick another.
+
+| Item | Contents |
+| --- | --- |
+| `sps-target-generator.exe` | The app, with its fonts built in |
+| `uninstall.exe` | The uninstaller |
+| `data\settings.json` | Your settings, window position, current target and presets |
+| `data\settings.json.bak` | The save before that, used if `settings.json` is damaged |
+| `data\cache` | Temporary files, safe to delete while the app is closed |
+| `licenses` | The licenses of the app and its fonts |
+
+Close the app before editing `settings.json`. Deleting it starts the app fresh. Updates never touch it, and uninstalling keeps it unless you choose to delete app data.
+
+Windows itself keeps the shortcuts, the entry in Installed Apps, and WebView2, which draws the window. If the app can't write to its own folder, such as in Program Files, `data` goes in `%LOCALAPPDATA%\SPS Target Generator` instead.
+
 ## Security
 
 - **Public Code:** GitHub builds every release from the code in this repository.

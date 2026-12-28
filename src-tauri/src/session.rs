@@ -1,4 +1,5 @@
-use crate::store;
+use crate::window::Frame;
+use crate::{platform, store};
 use core_engine::convert::{self, Conversion};
 use core_engine::fields::{self, Field};
 use core_engine::hand::{self, Hand};
@@ -7,10 +8,12 @@ use core_engine::model::{Config, Export, FieldId, Style, Units, MOST_SPOTS};
 use core_engine::scene::Rect;
 use core_engine::sheet::{self, Shown};
 use core_engine::units::{fmt_distance, AngleUnit, Size, IN, YD};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::cell::{Cell, LazyCell};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -20,6 +23,8 @@ pub struct AppSettings {
     pub channel: String,
     pub rulers: bool,
     pub swap_bars: bool,
+    pub left_panel: Option<String>,
+    pub right_panel: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -29,14 +34,71 @@ impl Default for AppSettings {
             channel: "stable".into(),
             rulers: true,
             swap_bars: false,
+            left_panel: Some("target".into()),
+            right_panel: None,
         }
     }
 }
 
 #[derive(Serialize)]
 struct Saved<'a> {
-    config: &'a Config,
     app: &'a AppSettings,
+    window: Option<Frame>,
+    target: &'a Config,
+    presets: &'a [Preset],
+}
+
+const FILE: &str = "settings.json";
+const OLD_FILES: [&str; 3] = [FILE, "presets.json", "window.json"];
+
+fn read_old(dir: &Path) -> Result<Option<Value>, String> {
+    let [settings, presets, window] = OLD_FILES.map(|name| store::read(&dir.join(name)));
+    let (mut settings, presets, window) = (settings?, presets?, window?);
+    if settings.is_none() && presets.is_none() && window.is_none() {
+        return Ok(None);
+    }
+    let mut all = serde_json::Map::new();
+    let mut add = |name: &str, part: Option<Value>| {
+        part.and_then(|v| all.insert(name.into(), v));
+    };
+    let mut part = |name| settings.as_mut()?.get_mut(name).map(Value::take);
+    add("app", part("app"));
+    add("window", window);
+    add("target", part("config"));
+    add("presets", presets);
+    Ok(Some(all.into()))
+}
+
+pub fn remove_old(dir: &Path) {
+    for name in OLD_FILES {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    for dir in dir.ancestors().take(2) {
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
+struct Parts<'a, F> {
+    saved: Option<Value>,
+    damaged: bool,
+    backup: &'a LazyCell<Option<Value>, F>,
+    whole: &'a Cell<bool>,
+}
+
+impl<F: FnOnce() -> Option<Value>> Parts<'_, F> {
+    fn take<T: DeserializeOwned>(&mut self, name: &str) -> Option<T> {
+        if let Some(saved) = &mut self.saved {
+            let part = saved.get_mut(name)?.take();
+            if let Ok(part) = serde_json::from_value(part) {
+                return Some(part);
+            }
+            self.whole.set(false);
+        } else if !self.damaged {
+            return None;
+        }
+        let part = self.backup.as_ref()?.get(name)?.clone();
+        serde_json::from_value(part).ok()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,6 +160,8 @@ pub enum Act {
 pub struct Session {
     pub config: Config,
     pub app: AppSettings,
+    pub window: Option<Frame>,
+    pub moved: bool,
     presets: Vec<Preset>,
     page: usize,
     spot: usize,
@@ -106,8 +170,8 @@ pub struct Session {
     redo: Vec<Config>,
     last: Option<(Step, Instant)>,
     changed: bool,
-    settings_file: Option<PathBuf>,
-    presets_file: Option<PathBuf>,
+    turn: u64,
+    file: Option<Arc<store::File>>,
     notice: Option<String>,
 }
 
@@ -183,82 +247,83 @@ const NAME_LENGTH: usize = 80;
 
 impl Session {
     pub fn load() -> Self {
-        Self::load_from(store::path("settings.json"), store::path("presets.json"))
+        Self::load_from(platform::data_dir(), platform::old_dir().as_deref())
     }
 
-    fn load_from(settings: PathBuf, presets: PathBuf) -> Self {
+    fn load_from(dir: &Path, old: Option<&Path>) -> Self {
         let mut s = Self::default();
-        match store::read(&settings) {
-            Ok(saved) => {
-                let mut whole = true;
-                if let Some(mut saved) = saved {
-                    let mut part = |name: &str| saved.get_mut(name).map(Value::take);
-                    if let Some(v) = part("config") {
-                        match serde_json::from_value(v) {
-                            Ok(config) => s.config = config,
-                            Err(_) => whole = false,
-                        }
-                    }
-                    if let Some(v) = part("app") {
-                        match serde_json::from_value(v) {
-                            Ok(app) => s.app = app,
-                            Err(_) => whole = false,
-                        }
-                    }
-                }
-                s.settings_file = s.keep(settings, whole);
-            }
-            Err(e) => s.notice = Some(e),
-        }
-        match store::read(&presets) {
-            Ok(saved) => {
-                let list = match saved {
-                    Some(Value::Array(list)) => list,
-                    _ => Vec::new(),
-                };
-                let count = list.len();
-                let good = list
-                    .into_iter()
-                    .filter_map(|p| serde_json::from_value(p).ok());
-                s.presets = good.collect();
-                for i in 0..s.presets.len() {
-                    let name = s.presets[i].name.replace(" // ", ", ");
-                    if !s.presets.iter().any(|p| same(&p.name, &name)) {
-                        s.presets[i].name = name;
-                    }
-                }
-                s.presets_file = s.keep(presets, s.presets.len() == count);
-            }
-            Err(e) => s.notice = Some(e),
+        if let Err(e) = s.open(dir.join(FILE), old) {
+            s.notice = Some(e);
         }
         s.config.clean();
         s.presets.iter_mut().for_each(|p| p.config.clean());
         s
     }
 
-    fn keep(&mut self, file: PathBuf, whole: bool) -> Option<PathBuf> {
-        if whole {
-            return Some(file);
+    fn open(&mut self, path: PathBuf, old: Option<&Path>) -> Result<(), String> {
+        let mut saved = store::read(&path)?;
+        let found = saved.is_some() || path.exists();
+        self.moved = saved.is_some();
+        if let Some(all) = old.filter(|_| !found).map(read_old).transpose()?.flatten() {
+            store::File::new(path.clone(), false).save(1, &store::text(&all)?)?;
+            saved = Some(all);
+            self.changed = true;
         }
-        match store::set_aside(&file) {
-            Ok(()) => Some(file),
-            Err(e) => {
-                self.notice = Some(e);
-                None
+        let damaged = found && saved.is_none();
+        let on_disk = saved.is_some();
+        let backup = LazyCell::new(|| store::read_backup(&path));
+        let whole = Cell::new(true);
+        let mut parts = Parts {
+            saved,
+            damaged,
+            backup: &backup,
+            whole: &whole,
+        };
+        self.app = parts.take("app").unwrap_or_default();
+        self.window = parts.take("window").flatten();
+        self.config = parts.take("target").unwrap_or_default();
+        let list: Vec<Value> = parts.take("presets").unwrap_or_default();
+        for p in list {
+            match serde_json::from_value(p) {
+                Ok(p) => self.presets.push(p),
+                Err(_) => whole.set(false),
             }
         }
+        for i in 0..self.presets.len() {
+            let name = self.presets[i].name.replace(" // ", ", ");
+            if !self.presets.iter().any(|p| same(&p.name, &name)) {
+                self.presets[i].name = name;
+            }
+        }
+        if !whole.get() {
+            store::set_aside(&path)?;
+        }
+        let good = whole.get() && !damaged;
+        self.changed |= !good;
+        self.file = Some(Arc::new(store::File::new(path, good && on_disk)));
+        Ok(())
     }
 
-    pub fn take_unsaved(&mut self) -> Option<(PathBuf, Vec<u8>)> {
-        let file = self.settings_file.clone().filter(|_| self.changed)?;
+    fn text(&mut self, presets: &[Preset]) -> Result<(u64, Vec<u8>), String> {
+        self.turn += 1;
         let saved = Saved {
-            config: &self.config,
             app: &self.app,
+            window: self.window,
+            target: &self.config,
+            presets,
         };
-        match store::text(&saved) {
-            Ok(text) => {
+        Ok((self.turn, store::text(&saved)?))
+    }
+
+    pub fn take_unsaved(&mut self) -> Option<(Arc<store::File>, u64, Vec<u8>)> {
+        let file = self.file.clone().filter(|_| self.changed)?;
+        let presets = std::mem::take(&mut self.presets);
+        let text = self.text(&presets);
+        self.presets = presets;
+        match text {
+            Ok((turn, text)) => {
                 self.changed = false;
-                Some((file, text))
+                Some((file, turn, text))
             }
             Err(e) => {
                 self.notice = Some(e);
@@ -343,7 +408,11 @@ impl Session {
             c.clean();
             Ok(())
         })?;
-        self.app = AppSettings::default();
+        self.app = AppSettings {
+            left_panel: self.app.left_panel.take(),
+            right_panel: self.app.right_panel.take(),
+            ..AppSettings::default()
+        };
         self.page = 0;
         self.changed = true;
         Ok(())
@@ -423,16 +492,30 @@ impl Session {
         Ok(())
     }
 
+    pub fn keep_panels(&mut self, left: Option<String>, right: Option<String>) {
+        if (&self.app.left_panel, &self.app.right_panel) != (&left, &right) {
+            (self.app.left_panel, self.app.right_panel) = (left, right);
+            self.changed = true;
+        }
+    }
+
+    pub fn set_window(&mut self, window: Option<Frame>) {
+        self.window = window;
+        self.changed = true;
+    }
+
     fn edit_presets(
         &mut self,
         f: impl FnOnce(&mut Vec<Preset>) -> Result<(), String>,
     ) -> Result<(), String> {
-        let file = self.presets_file.as_ref();
+        let file = self.file.clone();
         let file = file.ok_or("Your presets could not be read, so they can't be changed. Restart the app to try again.")?;
         let mut next = self.presets.clone();
         f(&mut next)?;
-        store::write(file, &next)?;
+        let (turn, text) = self.text(&next)?;
+        file.save(turn, &text)?;
         self.presets = next;
+        self.changed = false;
         Ok(())
     }
 
@@ -665,7 +748,12 @@ mod tests {
     use crate::store::tests::Folder;
 
     fn open(dir: &Folder) -> Session {
-        Session::load_from(dir.0.join("settings.json"), dir.0.join("presets.json"))
+        Session::load_from(&dir.0, None)
+    }
+
+    fn save(s: &mut Session) {
+        let (file, turn, text) = s.take_unsaved().unwrap();
+        file.save(turn, &text).unwrap();
     }
 
     fn set(s: &mut Session, step: Step, id: &str, value: &str) -> Result<(), String> {
@@ -911,9 +999,9 @@ mod tests {
         assert_eq!(s.config, fresh);
         assert_eq!(s.app, AppSettings::default());
         assert_eq!(s.view().presets, ["Mine"]);
-        let (file, text) = s.take_unsaved().unwrap();
-        store::save(&file, &text).unwrap();
+        save(&mut s);
         assert_eq!(open(&dir).config, fresh);
+        assert_eq!(open(&dir).view().presets, ["Mine"]);
         s.history(true);
         assert_eq!(s.config, before);
     }
@@ -934,11 +1022,22 @@ mod tests {
         let settings = format!(r#"{{"config":{old},"app":{{}}}}"#);
         let presets =
             format!(r#"[{{"name":"Mine","config":{old}}},{{"name":"Mine // 2","config":{old}}}]"#);
-        std::fs::write(dir.0.join("settings.json"), settings).unwrap();
-        std::fs::write(dir.0.join("presets.json"), presets).unwrap();
-        let mut s = open(&dir);
-        assert!(!dir.0.join("settings.json.bad").exists());
-        assert!(!dir.0.join("presets.json.bad").exists());
+        let window = r#"{"x":5,"y":6,"width":900.0,"height":700.0,"maximized":true}"#;
+        let old = dir.0.join("Song").join("Old");
+        std::fs::create_dir_all(&old).unwrap();
+        for (name, text) in OLD_FILES.iter().zip([&*settings, &*presets, window]) {
+            std::fs::write(old.join(name), text).unwrap();
+        }
+        let new = dir.0.join("new");
+        let first = Session::load_from(&new, Some(&old));
+        assert!(!first.moved && first.changed && old.join(FILE).exists());
+        let mut s = Session::load_from(&new, Some(&old));
+        assert!(s.moved && !new.join("settings.json.bad").exists());
+        let window: Frame = serde_json::from_str(window).unwrap();
+        assert_eq!((first.window, s.window), (Some(window), Some(window)));
+        assert_eq!((&first.config, &first.app), (&s.config, &s.app));
+        remove_old(&old);
+        assert!(!dir.0.join("Song").exists() && new.join(FILE).exists());
         assert_eq!(s.config.distance, 200 * YD);
         assert_eq!(s.view().presets, ["Mine", "Mine, 2"]);
         assert_eq!(s.config.sheet.footer_note, "Print at 100%, actual size");
@@ -986,18 +1085,53 @@ mod tests {
         let mut s = open(&dir);
         s.save_preset("A").unwrap();
         s.save_preset("B").unwrap();
-        let file = dir.0.join("presets.json");
+        let file = dir.0.join(FILE);
         let mut all: Value = store::read(&file).unwrap().unwrap();
-        all[0]["config"]["style"] = "from_the_future".into();
-        store::write(&file, &all).unwrap();
+        all["presets"][0]["config"]["style"] = "from_the_future".into();
+        std::fs::write(&file, all.to_string()).unwrap();
         assert_eq!(open(&dir).view().presets, ["B"]);
-        assert!(dir.0.join("presets.json.bad").exists());
+        assert!(dir.0.join("settings.json.bad").exists());
+    }
+
+    #[test]
+    fn a_damaged_file_or_part_comes_back_from_the_backup() {
+        let dir = Folder::new("backup");
+        let mut s = open(&dir);
+        s.save_preset("Mine").unwrap();
+        set(&mut s, Step::Alone, "/distance", "300").unwrap();
+        save(&mut s);
+        s.set_app("rulers", "false").unwrap();
+        save(&mut s);
+        let file = dir.0.join(FILE);
+        let good = std::fs::read_to_string(&file).unwrap();
+        let mut part: Value = serde_json::from_str(&good).unwrap();
+        part["target"]["style"] = "typo".into();
+        for (bad, rulers) in [(&good[..good.len() / 2], true), (&part.to_string(), false)] {
+            std::fs::write(&file, bad).unwrap();
+            let mut s = open(&dir);
+            assert_eq!(s.config.distance, 300 * YD);
+            assert_eq!(s.app.rulers, rulers);
+            assert_eq!(s.view().presets, ["Mine"]);
+            save(&mut s);
+            let again = open(&dir);
+            assert!(!again.changed && again.config == s.config);
+        }
+    }
+
+    #[test]
+    fn deleting_the_file_starts_fresh() {
+        let dir = Folder::new("fresh");
+        let mut s = open(&dir);
+        s.save_preset("A").unwrap();
+        s.save_preset("B").unwrap();
+        std::fs::remove_file(dir.0.join(FILE)).unwrap();
+        assert!(open(&dir).view().presets.is_empty());
     }
 
     #[test]
     fn an_unreadable_file_is_never_written_over() {
         let dir = Folder::new("locked");
-        std::fs::create_dir(dir.0.join("presets.json")).unwrap();
+        std::fs::create_dir(dir.0.join(FILE)).unwrap();
         let mut s = open(&dir);
         assert!(s.view().notice.is_some());
         assert!(s.save_preset("A").is_err());

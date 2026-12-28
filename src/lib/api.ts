@@ -64,7 +64,14 @@ export interface View {
   can_redo: boolean;
   presets: string[];
   built_in: string[];
-  app: { auto_check: boolean; channel: "stable" | "beta"; rulers: boolean; swap_bars: boolean };
+  app: {
+    auto_check: boolean;
+    channel: "stable" | "beta";
+    rulers: boolean;
+    swap_bars: boolean;
+    left_panel: string | null;
+    right_panel: string | null;
+  };
   notice: string | null;
 }
 
@@ -103,6 +110,8 @@ export const change = <K extends keyof Changes>(command: K, args?: Changes[K]) =
 
 export const host = {
   ready: () => invoke<void>("ready"),
+  keepPanels: (left: string | null, right: string | null) =>
+    invoke<void>("keep_panels", { left, right }),
   openWebsite: () => invoke<void>("open_website"),
   exportSheet: (calibration: boolean) =>
     invoke<{ path: string; files: number } | null>("export", { calibration }),

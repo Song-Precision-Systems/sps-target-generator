@@ -1,6 +1,7 @@
 use core_engine::model::Config;
 use core_engine::scene::Scene;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use tauri::WebviewWindow;
 
 #[cfg(windows)]
@@ -24,17 +25,36 @@ pub enum Printed {
     Cancelled,
 }
 
+static CHOSEN: LazyLock<Option<PathBuf>> =
+    LazyLock::new(|| std::env::var_os("SPS_CONFIG_DIR").map(PathBuf::from));
+static DATA: LazyLock<PathBuf> = LazyLock::new(|| CHOSEN.clone().unwrap_or_else(Host::home));
+
+pub fn data_dir() -> &'static Path {
+    &DATA
+}
+
+pub fn old_dir() -> Option<PathBuf> {
+    (CHOSEN.is_none() && !cfg!(debug_assertions)).then(Host::old_dir)
+}
+
 pub trait Platform {
-    fn config_dir() -> PathBuf {
-        if let Some(dir) = std::env::var_os("SPS_CONFIG_DIR") {
-            return dir.into();
-        }
+    fn old_dir() -> PathBuf {
         directories::BaseDirs::new()
             .map(|d| d.config_dir().to_path_buf())
             .unwrap_or_default()
             .join("SongPrecisionSystems")
             .join("TargetGenerator")
     }
+
+    fn home() -> PathBuf {
+        Self::old_dir().join("data")
+    }
+
+    fn cache_dir() -> Option<PathBuf> {
+        None
+    }
+
+    fn remove_old_cache(_identifier: &str) {}
 
     fn print(
         window: &WebviewWindow,

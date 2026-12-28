@@ -1,15 +1,14 @@
-use crate::store;
+use crate::session::Session;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
-const FILE: &str = "window.json";
 const LEAST: (f64, f64) = (760.0, 560.0);
 const TITLE_BAR: f64 = 48.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-struct Saved {
+pub struct Frame {
     x: i32,
     y: i32,
     width: f64,
@@ -28,12 +27,12 @@ struct Screen {
 
 #[derive(Default)]
 pub struct Place {
-    now: Mutex<Option<Saved>>,
+    now: Mutex<Option<Frame>>,
     changed: AtomicBool,
     unsaved: AtomicBool,
 }
 
-fn fit(s: &Saved, screens: &[Screen], main: usize) -> Option<([i32; 2], [i32; 2])> {
+fn fit(s: &Frame, screens: &[Screen], main: usize) -> Option<([i32; 2], [i32; 2])> {
     let size = |on: &Screen| {
         let px = |v: f64, least: f64| (v.max(least) * on.scale).round() as i32;
         [px(s.width, LEAST.0), px(s.height, LEAST.1)]
@@ -72,8 +71,9 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
 
 pub fn restore(app: &AppHandle) {
     let Some(w) = window(app) else { return };
-    let read = store::read(&store::path(FILE)).ok().flatten();
-    let Some(saved) = read.and_then(|v| serde_json::from_value::<Saved>(v).ok()) else {
+    let session = app.state::<Mutex<Session>>();
+    let saved = session.lock().ok().and_then(|s| s.window);
+    let Some(saved) = saved else {
         if let Ok(mut now) = app.state::<Place>().now.lock() {
             *now = measure(&w, false);
         }
@@ -132,7 +132,7 @@ pub fn look(app: &AppHandle) {
         return;
     };
     let next = match (w.is_maximized().unwrap_or(false), *now) {
-        (true, Some(old)) => Some(Saved {
+        (true, Some(old)) => Some(Frame {
             maximized: true,
             ..old
         }),
@@ -144,10 +144,10 @@ pub fn look(app: &AppHandle) {
     }
 }
 
-fn measure(w: &WebviewWindow, maximized: bool) -> Option<Saved> {
+fn measure(w: &WebviewWindow, maximized: bool) -> Option<Frame> {
     let scale = w.scale_factor().ok()?;
     let (at, size) = (w.outer_position().ok()?, w.inner_size().ok()?);
-    Some(Saved {
+    Some(Frame {
         x: at.x,
         y: at.y,
         width: f64::from(size.width) / scale,
@@ -160,8 +160,8 @@ pub fn save(app: &AppHandle) {
     let place = app.state::<Place>();
     if place.unsaved.swap(false, Ordering::Relaxed) {
         let now = place.now.lock().ok().and_then(|n| *n);
-        if let Some(now) = now {
-            let _ = store::write(&store::path(FILE), &now);
+        if let Ok(mut s) = app.state::<Mutex<Session>>().lock() {
+            s.set_window(now);
         }
     }
 }
@@ -185,8 +185,8 @@ mod tests {
         scale: 1.5,
     };
 
-    fn saved(x: i32, y: i32, width: f64, height: f64) -> Saved {
-        Saved {
+    fn saved(x: i32, y: i32, width: f64, height: f64) -> Frame {
+        Frame {
             x,
             y,
             width,

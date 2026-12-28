@@ -46,11 +46,15 @@
     "shortDescription": "Printable precision rifle targets",
     "icon": ["icons/32x32.png", "icons/icon.icns", "icons/icon.ico"],
     "resources": {
-      "../LICENSE": "License.txt",
-      "../crates/core_engine/assets/fonts/OFL.txt": "Font Licenses.txt"
+      "../LICENSE": "licenses/License.txt",
+      "../crates/core_engine/assets/fonts/OFL.txt": "licenses/Fonts.txt"
     },
     "windows": {
-      "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico" }
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer.nsh"
+      }
     }
   }
 }
