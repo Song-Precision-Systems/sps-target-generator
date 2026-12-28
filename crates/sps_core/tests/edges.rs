@@ -236,8 +236,6 @@ fn everything_clickable_has_a_setting() {
                 }
                 for id in [
                     "/grid/square",
-                    "/sheet/show_title",
-                    "/sheet/show_distance",
                     "/sheet/scale_note",
                     "/sheet/scale_bars",
                     "/sheet/footer_note",
@@ -258,33 +256,4 @@ fn everything_clickable_has_a_setting() {
             }
         }
     }
-}
-
-/// The distance is found where it is printed, with or without a title.
-#[test]
-fn the_distance_is_where_it_says() {
-    let at = |title: bool, id: &str| {
-        let mut c = Config::default();
-        c.sheet.show_title = title;
-        let s = build(&c, "").pages.remove(0);
-        let q = s.parts.iter().find(|q| q.id == id).map(|q| q.at);
-        let text = s
-            .role(Role::Header)
-            .into_iter()
-            .find_map(|i| match &i.shape {
-                Shape::Text { text, .. } if text.ends_with("100 YD") => Some(i.bounds()),
-                _ => None,
-            });
-        (q, text.unwrap())
-    };
-    let (alone, text) = at(false, "/sheet/show_distance");
-    let alone = alone.unwrap();
-    assert!((alone.x0 - text.x0).abs() <= 1 && (alone.x1 - text.x1).abs() <= 1);
-    assert_eq!(at(false, "/sheet/show_title").0, None);
-    let (distance, text) = at(true, "/sheet/show_distance");
-    let (title, _) = at(true, "/sheet/show_title");
-    let (distance, title) = (distance.unwrap(), title.unwrap());
-    assert_eq!(title.x1, distance.x0);
-    assert!((distance.x1 - text.x1).abs() <= 1 && (title.x0 - text.x0).abs() <= 1);
-    assert!((distance.w() - alone.w()).abs() <= 1);
 }

@@ -184,9 +184,6 @@ pub fn field(id: &str) -> &'static str {
         "/options/steel/filled" | "/options/rack/filled" => "Prints the plates solid instead of as outlines.",
         "/options/steel/labels" | "/options/rack/labels" => "Prints the imitated distance under each row.",
 
-        "/sheet/title" => "Name at the top of the sheet. Auto uses the target's name.",
-        "/sheet/show_title" => "Prints the title at the top of the sheet.",
-        "/sheet/show_distance" => "Prints your distance at the top of the sheet.",
         "/sheet/scale_note" => "Prints what one grid square equals at your distance.",
         "/sheet/small_note" => "Adds the size of the small squares to the scale note.",
         "/sheet/scale_bars" => "Prints 1 in and 25 mm bars. Measure them to check that the sheet printed at the right size.",

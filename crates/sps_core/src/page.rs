@@ -10,7 +10,7 @@ use crate::place::wt;
 use crate::scene::{p, Anchor, Canvas, Group, Item, Rect, Role, Scene};
 use crate::targets::{self, Count, Want};
 use crate::text::{self, Font, PT};
-use crate::units::{fmt_distance, Nm, IN, MM};
+use crate::units::{Nm, IN, MM};
 use std::borrow::Cow;
 
 const HEADER: Nm = IN / 2;
@@ -150,18 +150,6 @@ fn share_out(cfg: &Config, mut r: Rect) -> (Rect, Cow<'_, Config>) {
 
 fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
     let s = &cfg.sheet;
-    let name = match s.title.trim() {
-        "" => cfg.style.label(),
-        t => t,
-    };
-    let distance = fmt_distance(cfg.distance, cfg.units.distance).to_uppercase();
-    let title = match (s.show_title, s.show_distance) {
-        (true, true) => format!("{name}, {distance}"),
-        (true, false) => name.into(),
-        (false, true) => distance.clone(),
-        (false, false) => String::new(),
-    }
-    .to_uppercase();
     let note = if s.scale_note {
         let (square, equals) = square_note(cfg, every);
         let what = match cfg.grid.style {
@@ -175,111 +163,48 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
         String::new()
     };
 
-    // The logo and name are always there. On narrow paper the type gets smaller,
-    // then the note goes, then the title is cut short or left out.
-    struct Piece<'a>(Font, Nm, i64, &'a str);
-    let logo = LOGO + LOGO_GAP;
-    let gap = |k: Nm| IN / 4 * k / 100;
-    let sizes = |k: Nm, note: &str| {
-        let brand_w = text::width(Font::Display, BRAND * k / 100, BRAND_TRACK, NAME);
-        let title_w = text::width(Font::Label, TITLE * k / 100, TITLE_TRACK, &title);
-        let note_w = text::width(Font::Mono, NOTE * k / 100, 0, note);
-        (brand_w + gap(k) + title_w, note_w)
+    // The name is always there. On narrow paper the type gets smaller, then the
+    // note goes.
+    let name_w = |k: Nm| text::width(Font::Display, BRAND * k / 100, BRAND_TRACK, NAME);
+    let note_w = |k: Nm| text::width(Font::Mono, NOTE * k / 100, 0, &note);
+    let both = |k: &Nm| name_w(*k) + IN / 5 + note_w(*k) <= r.w();
+    let beside = match note.is_empty() {
+        true => None,
+        false => (65..=100).rev().step_by(5).find(both),
     };
-    let fits = |k: Nm, note: &str| {
-        let (left, right) = sizes(k, note);
-        logo + left + if note.is_empty() { 0 } else { right + IN / 5 } <= r.w()
-    };
-    // Slightly smaller type is better than a title off the centre line.
-    let centred = |k: Nm, note: &str| {
-        let title_w = text::width(Font::Label, TITLE * k / 100, TITLE_TRACK, &title);
-        let (left, right) = sizes(k, note);
-        let beside = (logo + left - gap(k) - title_w).max(right);
-        !title.is_empty() && title_w / 2 + beside + TITLE_CLEAR <= r.w() / 2
-    };
-    let largest = |least: Nm, note, ok: &dyn Fn(Nm, &str) -> bool| {
-        let k = (least..=20).rev().map(|k| k * 5).find(|k| ok(*k, note))?;
-        Some((k, note))
-    };
-    let (k, note) = largest(16, note.as_str(), &centred)
-        .or_else(|| largest(13, note.as_str(), &fits))
-        .or_else(|| largest(13, "", &fits))
-        .unwrap_or_else(|| {
-            let name = |k: Nm| text::width(Font::Display, BRAND * k / 100, BRAND_TRACK, NAME);
-            let k = (20..=65).rev().find(|k| logo + name(*k) <= r.w());
-            (k.unwrap_or(20), "")
-        });
+    let alone = || (20..=100).rev().find(|k| name_w(*k) <= r.w());
+    let k = beside.or_else(alone).unwrap_or(20);
 
-    let base = r.y0 + HEADER_BASE;
-    let mid = base - Font::Display.cap(BRAND) / 2;
-    cv.logo(p(r.x0 + LOGO / 2, mid), LOGO);
+    let mid = r.y0 + HEADER_BASE - Font::Display.cap(BRAND) / 2;
     let base = mid + Font::Display.cap(BRAND * k / 100) / 2;
-    let mut x = r.x0 + logo;
-    let mut put = |x: Nm, anchor, t: Piece| {
-        let Piece(font, size, track, s) = t;
-        let size = size * k / 100;
-        cv.text(Role::Header, p(x, base), anchor, font, size, track, s)
-    };
-    let brand = x + put(
-        x,
-        Anchor::Start,
-        Piece(Font::Display, BRAND, BRAND_TRACK, NAME),
-    );
-    x = brand + gap(k);
-    let title = card::fit(
-        Font::Label,
-        TITLE * k / 100,
-        &title,
-        // `fit` leaves out letter spacing.
-        (r.x1 - x) - TITLE * k / 100 * TITLE_TRACK / 1000 * title.chars().count() as Nm,
-    );
-    let note_w = match note {
-        "" => 0,
-        _ => put(r.x1, Anchor::End, Piece(Font::Mono, NOTE, 0, note)),
-    };
     let rule = r.y0 + HEADER_RULE;
-    let line = |x0: Nm, x1: Nm| Rect {
-        x0,
-        y0: r.y0,
-        x1,
-        y1: rule,
-    };
-    let mut parts = Vec::new();
-    if note_w > 0 {
-        parts.push(("/sheet/scale_note", line(r.x1 - note_w, r.x1)));
-    }
-    if !title.is_empty() {
-        // Centred on the sheet, or between its neighbours if they are in the way.
-        let half = text::width(Font::Label, TITLE * k / 100, TITLE_TRACK, &title) / 2;
-        let end = r.x1 - note_w;
-        let middle = r.centre().x;
-        let at = if centred(k, note) {
-            middle
-        } else {
-            ((brand + end) / 2).max(x + half)
-        };
-        put(
-            at,
-            Anchor::Middle,
-            Piece(Font::Label, TITLE, TITLE_TRACK, &title),
+    cv.flush_text(
+        Role::Header,
+        p(r.x0, base),
+        Anchor::Start,
+        Font::Display,
+        BRAND * k / 100,
+        BRAND_TRACK,
+        NAME,
+    );
+    if beside.is_some() {
+        let wide = cv.flush_text(
+            Role::Header,
+            p(r.x1, base),
+            Anchor::End,
+            Font::Mono,
+            NOTE * k / 100,
+            0,
+            &note,
         );
-        // The distance is the last part of it, unless that was cut off.
-        let (x0, x1) = (at - half, at + half);
-        let from = match s.show_distance && title.ends_with(&distance) {
-            true => {
-                let size = TITLE * k / 100;
-                x1 - text::width(Font::Label, size, TITLE_TRACK, &distance)
-            }
-            false => x1,
+        let at = Rect {
+            x0: r.x1 - wide,
+            y0: r.y0,
+            x1: r.x1,
+            y1: rule,
         };
-        if from > x0 && s.show_title {
-            parts.push(("/sheet/show_title", line(x0, from)));
-        }
-        if from < x1 {
-            parts.push(("/sheet/show_distance", line(from.max(x0), x1)));
-        }
+        cv.mark("/sheet/scale_note", at);
     }
-    parts.iter().for_each(|(id, at)| cv.mark(id, *at));
     cv.line(Role::Header, p(r.x0, rule), p(r.x1, rule), s.rule_weight);
 }
 
@@ -287,15 +212,9 @@ fn header(cv: &mut Canvas, cfg: &Config, r: Rect, every: i64) {
 pub const NAME: &str = "SONG PRECISION SYSTEMS";
 pub const BRAND: Nm = 19 * PT / 2;
 pub const BRAND_TRACK: i64 = 140;
-pub const LOGO: Nm = IN * 4 / 15;
-pub const LOGO_GAP: Nm = IN / 9;
 /// From the top margin to the header's text and its line.
 pub const HEADER_BASE: Nm = IN * 23 / 100;
 pub const HEADER_RULE: Nm = IN * 9 / 25;
-const TITLE: Nm = 19 * PT / 2;
-const TITLE_TRACK: i64 = 100;
-/// Kept free on both sides of a title on the centre line.
-const TITLE_CLEAR: Nm = IN / 6;
 pub const NOTE: Nm = 9 * PT;
 
 /// The scale bars and the note about printing at 100%.
@@ -400,7 +319,7 @@ impl Footer {
         }
         if !self.note.is_empty() {
             let base = first + (self.lines - 1) * FOOTER_LINE - IN / 50;
-            let wide = cv.text(
+            let wide = cv.flush_text(
                 Role::Header,
                 p(body.x1, base),
                 Anchor::End,

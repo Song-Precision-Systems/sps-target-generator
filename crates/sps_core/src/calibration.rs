@@ -4,7 +4,7 @@
 //! shows up equally at both ends.
 
 use crate::model::Paper;
-use crate::page::{BRAND, BRAND_TRACK, HEADER_BASE, HEADER_RULE, LOGO, LOGO_GAP, NOTE};
+use crate::page::{BRAND, BRAND_TRACK, HEADER_BASE, HEADER_RULE, NOTE};
 use crate::scene::{p, Anchor, Canvas, Rect, Role, Scene, P};
 use crate::text::{self, Font, PT};
 use crate::units::{Nm, IN, MM};
@@ -27,6 +27,8 @@ struct Ruler {
     unit: &'static str,
 }
 
+const LOGO: Nm = IN * 4 / 15;
+const LOGO_GAP: Nm = IN / 9;
 /// Type on the rulers and squares.
 const SIZE: Nm = 7 * PT;
 
@@ -106,7 +108,7 @@ pub fn sheet(paper: &Paper) -> Scene {
     let (cx, half) = (w / 2, w / 2 - m);
     let mut cv = Canvas::new("#000000");
 
-    // The same header as every target.
+    // At the same height as on every target.
     let base = m + HEADER_BASE;
     cv.logo(p(m + LOGO / 2, base - Font::Display.cap(BRAND) / 2), LOGO);
     let title = cv.text(

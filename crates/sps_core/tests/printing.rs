@@ -187,121 +187,60 @@ fn nothing_is_split_by_slashes() {
     assert!(seen > 500);
 }
 
-/// The logo and name can't be turned off, renamed or crowded out, even by
-/// settings saved when they could be.
+/// The name can't be turned off, renamed or crowded out, even by settings saved
+/// when they could be. Nothing else is in the header but the scale note.
 #[test]
-fn the_brand_is_on_every_target() {
-    for f in ["header", "logo", "brand"] {
+fn the_name_is_on_every_target() {
+    let old = [
+        "header",
+        "logo",
+        "brand",
+        "title",
+        "show_title",
+        "show_distance",
+    ];
+    for f in old {
         assert!(fields::set(&mut Config::default(), &format!("/sheet/{f}"), "").is_err());
     }
-    let mark = |s: &Scene| format!("{:?}", s).matches("Logo(").count();
     for &style in Style::ALL {
         for width in [3 * IN, 4 * IN, 17 * IN / 2, 60 * IN] {
-            for title in ["", "A title much too long for the space beside the name"] {
+            for note in [false, true] {
                 let mut saved = serde_json::to_value(Config::with_style(style)).unwrap();
                 saved["sheet"]["header"] = false.into();
-                saved["sheet"]["logo"] = false.into();
                 saved["sheet"]["brand"] = "Other".into();
+                saved["sheet"]["title"] = "Mine".into();
+                saved["sheet"]["show_title"] = true.into();
                 let mut c: Config = serde_json::from_value(saved).unwrap();
                 c.paper.size = PaperSize::Custom;
                 (c.paper.width, c.paper.height) = (width, 11 * IN);
                 if width == 3 * IN {
                     c.paper.margin = width / 4;
                 }
-                c.sheet.title = title.into();
+                c.sheet.scale_note = note;
+                c.sheet.footer_note = String::new();
                 let s = &sheet::build(&c, "").pages[0];
-                let edge = width - c.paper.margin.min(width / 4);
-                let names: Vec<_> = s
-                    .role(Role::Header)
-                    .into_iter()
-                    .filter(|i| matches!(&i.shape, Shape::Text { text, .. } if text == page::NAME))
-                    .collect();
-                assert_eq!((names.len(), mark(s)), (1, 1), "{style:?} {width}");
+                let name = format!("{style:?} {width} {note}");
+                let left = c.paper.margin.min(width / 4);
+                let (mut words, mut line) = (Vec::new(), None);
                 for i in s.role(Role::Header) {
-                    assert!(i.bounds().x1 <= edge, "{style:?} {width} {title:?}");
-                }
-            }
-        }
-    }
-}
-
-/// The title and the distance can each be left out; the name always stays.
-#[test]
-fn the_title_and_distance_can_be_turned_off() {
-    for (title, distance, want) in [
-        (true, true, Some("SIGHT-IN GRID, 100 YD")),
-        (true, false, Some("SIGHT-IN GRID")),
-        (false, true, Some("100 YD")),
-        (false, false, None),
-    ] {
-        let mut c = Config::with_style(Style::SightIn);
-        (c.sheet.show_title, c.sheet.show_distance) = (title, distance);
-        c.sheet.scale_note = false;
-        c.sheet.footer_note = String::new();
-        let s = &sheet::build(&c, "").pages[0];
-        let words: Vec<_> = s
-            .role(Role::Header)
-            .into_iter()
-            .filter_map(|i| match &i.shape {
-                Shape::Text { text, .. } => Some(&**text),
-                _ => None,
-            })
-            .collect();
-        let all: Vec<_> = std::iter::once(page::NAME).chain(want).collect();
-        assert_eq!(words, all);
-    }
-}
-
-/// The title and distance sit on the sheet's centre line, to the nanometre,
-/// or halfway between the name and the scale note where those are in the way.
-#[test]
-fn the_title_is_centred() {
-    let mut on_centre = 0;
-    for &style in Style::ALL {
-        for &size in PaperSize::ALL {
-            for margin in [0, IN / 4, IN / 2] {
-                // 4 is a long title of the user's own.
-                for shown in 1..5 {
-                    for note in [false, true] {
-                        let mut c = Config::with_style(style);
-                        c.paper.size = size;
-                        c.paper.margin = margin;
-                        c.sheet.show_title = shown != 2;
-                        c.sheet.show_distance = shown != 1;
-                        if shown == 4 {
-                            c.sheet.title = "Zero check, cold barrel".into();
-                        }
-                        c.sheet.scale_note = note;
-                        c.sheet.footer_note = String::new();
-                        let s = &sheet::build(&c, "").pages[0];
-                        let words: Vec<Rect> = s
-                            .role(Role::Header)
-                            .into_iter()
-                            .filter(|i| matches!(i.shape, Shape::Text { .. }))
-                            .map(|i| i.bounds())
-                            .collect();
-                        let name = format!("{style:?} {size:?} {margin} {shown} {note}");
-                        // On small paper a long title leaves no room for the note.
-                        assert!(words.len() == 3 || !note || shown == 4, "{name}");
-                        let title = words[words.len() - 1];
-                        let end = match words.len() {
-                            3 => words[1].x0,
-                            _ => c.paper.dims().0 - margin,
-                        };
-                        let (left, right) = (title.x0 - words[0].x1, end - title.x1);
-                        assert!(left >= IN / 8 && right >= 0, "{name}: {left} {right}");
-                        let off = (title.x0 + title.x1 - c.paper.dims().0).abs();
-                        if off <= 1 {
-                            on_centre += 1;
-                        } else {
-                            assert!((left - right).abs() <= 2, "{name}: {left} {right}");
-                        }
-                        // Every target's own title has room in the middle.
-                        assert!(off <= 1 || shown == 4, "{name}: {off}");
+                    match &i.shape {
+                        Shape::Text { text, .. } => words.push((&**text, i.bounds())),
+                        _ => line = Some(i.bounds()),
                     }
                 }
+                let line = line.unwrap();
+                assert_eq!((line.x0, line.x1), (left, width - left), "{name}");
+                assert_eq!(words[0].0, page::NAME, "{name}");
+                assert_eq!(words[0].1.x0, line.x0, "{name}");
+                assert!(words[0].1.x1 <= line.x1, "{name}");
+                assert!(words.len() <= 1 + usize::from(note), "{name}");
+                assert!(words.len() == 2 || !note || width < 5 * IN, "{name}");
+                if let Some((_, scale)) = words.get(1) {
+                    assert_eq!(scale.x1, line.x1, "{name}");
+                    assert!(scale.x0 - words[0].1.x1 >= IN / 5, "{name}");
+                }
+                assert!(s.role(Role::Logo).is_empty(), "{name}");
             }
         }
     }
-    assert!(on_centre > 500, "{on_centre}");
 }

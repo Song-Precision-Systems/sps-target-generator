@@ -45,12 +45,15 @@ struct Page {
     size: Point,
     /// Straight segments in inches from the top left corner.
     lines: Vec<(Point, Point)>,
+    /// Where every piece of a curve ends.
+    curves: Vec<Point>,
 }
 
 struct Reader<'a> {
     doc: &'a Document,
     height: f64,
     lines: Vec<(Point, Point)>,
+    curves: Vec<Point>,
 }
 
 impl Reader<'_> {
@@ -79,7 +82,10 @@ impl Reader<'_> {
                     self.lines.push((at, b));
                     at = b;
                 }
-                "c" => at = to(v[4], v[5]),
+                "c" => {
+                    at = to(v[4], v[5]);
+                    self.curves.push(at);
+                }
                 "h" => {
                     self.lines.push((at, first));
                     at = first;
@@ -133,6 +139,7 @@ fn read(pdf: &[u8]) -> Vec<Page> {
             doc: &doc,
             height: size[3],
             lines: vec![],
+            curves: vec![],
         };
         let res = r.dict(d.get(b"Resources").unwrap());
         r.run(
@@ -143,6 +150,7 @@ fn read(pdf: &[u8]) -> Vec<Page> {
         Page {
             size: (size[2], size[3]),
             lines: r.lines,
+            curves: r.curves,
         }
     };
     doc.get_pages().into_values().map(page).collect()
@@ -164,7 +172,26 @@ fn expected(s: &Scene) -> Vec<(Point, Point)> {
                     let c = [p(r.x0, r.y0), p(r.x1, r.y0), p(r.x1, r.y1), p(r.x0, r.y1)];
                     out.extend((0..4).map(|k| (mv(c[k]), mv(c[(k + 1) % 4]))));
                 }
+                Shape::Poly(v) => {
+                    let next = v.iter().cycle().skip(1);
+                    out.extend(v.iter().zip(next).map(|(a, b)| (mv(*a), mv(*b))));
+                }
                 _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// The left, right, top and bottom of every circle.
+fn circle_ends(s: &Scene) -> Vec<Point> {
+    let mut out = Vec::new();
+    for g in &s.groups {
+        for i in &g.items {
+            if let Shape::Circle(c, r) = i.shape {
+                let (x, y) = (c.x + g.dx, c.y + g.dy);
+                let ends = [p(x - r, y), p(x + r, y), p(x, y - r), p(x, y + r)];
+                out.extend(ends.map(inches));
             }
         }
     }
@@ -195,6 +222,11 @@ fn check(scene: &Scene, page: &Page) {
     }
     let w = worst(scene, page);
     assert!(w < LIMIT, "a line is {w} in from where it should be");
+    for e in circle_ends(scene) {
+        let near = page.curves.iter().map(|c| gap((e, e), (*c, *c)));
+        let w = near.fold(f64::MAX, f64::min);
+        assert!(w < LIMIT, "a circle is {w} in from where it should be");
+    }
 }
 
 fn papers() -> Vec<Paper> {

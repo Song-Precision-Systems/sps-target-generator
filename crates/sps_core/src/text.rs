@@ -68,6 +68,8 @@ pub struct Outline {
     /// Each letter and where it starts, in nanometres.
     glyphs: Vec<(Arc<Glyph>, f64)>,
     pub width: Nm,
+    /// Blank space at each end that doesn't count as part of it.
+    pub blank: (Nm, Nm),
 }
 
 /// One letter at one size, ready to write. A large sheet has thousands of
@@ -268,11 +270,34 @@ pub fn outline(font: Font, size: Nm, tracking: i64, text: &str) -> Outline {
             glyphs.push((g, x));
         }
     });
-    Outline { glyphs, width }
+    Outline {
+        glyphs,
+        width,
+        blank: (0, 0),
+    }
 }
 
 pub fn width(font: Font, size: Nm, tracking: i64, text: &str) -> Nm {
     advance(font, size, tracking, text, |_, _, _, _| {})
+}
+
+/// The blank space before the first letter and after the last one, so that ink
+/// can start or end exactly on a line.
+pub fn sides(font: Font, size: Nm, text: &str) -> (Nm, Nm) {
+    let side = |c: Option<char>, end: bool| {
+        let (face, g, wide) = c.and_then(|c| found(font, c))?;
+        let ink = face.glyph_bounding_box(g)?;
+        let blank = match end {
+            true => i64::from(wide) - i64::from(ink.x_max),
+            false => i64::from(ink.x_min),
+        };
+        Some(size * blank / i64::from(face.units_per_em()))
+    };
+    let (first, last) = (text.chars().next(), text.chars().last());
+    (
+        side(first, false).unwrap_or(0),
+        side(last, true).unwrap_or(0),
+    )
 }
 
 impl Outline {

@@ -153,9 +153,9 @@ impl Item {
             Shape::Text {
                 at, outline, size, ..
             } => Rect {
-                x0: at.x,
+                x0: at.x + outline.blank.0,
                 y0: at.y - size,
-                x1: at.x + outline.width,
+                x1: at.x + outline.width - outline.blank.1,
                 y1: at.y + size / 4,
             },
             Shape::Logo(c, s) => Rect::around(*c, s / 2, s / 2),
@@ -262,7 +262,28 @@ impl Canvas {
         s: &str,
     ) -> Nm {
         let o = text::outline(font, size, tracking, s);
-        let w = o.width;
+        self.outlined(role, at, anchor, o, size, s)
+    }
+    /// The same with its ink, not the space around its letters, starting or
+    /// ending exactly at `at.x`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn flush_text(
+        &mut self,
+        role: Role,
+        at: P,
+        anchor: Anchor,
+        font: Font,
+        size: Nm,
+        tracking: i64,
+        s: &str,
+    ) -> Nm {
+        let mut o = text::outline(font, size, tracking, s);
+        o.blank = text::sides(font, size, s);
+        self.outlined(role, at, anchor, o, size, s)
+    }
+    fn outlined(&mut self, role: Role, at: P, anchor: Anchor, o: Outline, size: Nm, s: &str) -> Nm {
+        let (before, after) = o.blank;
+        let w = o.width - before - after;
         let x = match anchor {
             Anchor::Start => at.x,
             Anchor::Middle => at.x - w / 2,
@@ -272,7 +293,7 @@ impl Canvas {
         self.push(
             role,
             Shape::Text {
-                at: p(x, at.y),
+                at: p(x - before, at.y),
                 outline: Arc::new(o),
                 text: s.into(),
                 size,

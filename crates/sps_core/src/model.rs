@@ -563,10 +563,6 @@ impl Card {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sheet {
-    /// Blank = the target's own name.
-    pub title: String,
-    pub show_title: bool,
-    pub show_distance: bool,
     pub scale_note: bool,
     /// Adds the size of the small squares to the scale note.
     pub small_note: bool,
@@ -579,9 +575,6 @@ pub struct Sheet {
 impl Default for Sheet {
     fn default() -> Self {
         Self {
-            title: String::new(),
-            show_title: true,
-            show_distance: true,
             scale_note: true,
             small_note: false,
             scale_bars: true,

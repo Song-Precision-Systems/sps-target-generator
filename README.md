@@ -44,7 +44,7 @@ There are eleven styles. Each name links to a sample PDF.
 
 Lengths are stored as whole nanometers, so inch and metric sizes are both exact. MOA and MIL are sized with real trigonometry, not a rule of thumb.
 
-The tests read finished PDFs back and measure them. They cover every style on every paper size and fail if a straight line is more than 0.001 in from where it belongs.
+The tests read finished PDFs back and measure them. They cover every style on every paper size and fail if anything measured is more than 0.001 in from where it belongs. The exact measurements of every style are also saved in the code, and a release is only built if they still match to the nanometer.
 
 Your printer has the last word, so check it:
 

@@ -452,9 +452,6 @@ fn style_specs(style: Style) -> &'static [Spec] {
 }
 
 const SHEET: &[Spec] = &[
-    f("/sheet/show_title", "Show Title", Toggle),
-    f("/sheet/show_distance", "Show Distance", Toggle),
-    f("/sheet/title", "Title", Text),
     f("/sheet/scale_note", "Scale Note", Toggle),
     f("/sheet/small_note", "Small Square Size", Toggle),
     f("/sheet/scale_bars", "Scale Bars", Toggle),
@@ -536,7 +533,7 @@ fn field(cfg: &Config, all: &Value, s: &Spec, id: String) -> Field {
         value: show(s.kind, all.pointer(&id).unwrap_or(&Value::Null), cfg),
         empty: match s.kind {
             AutoMeasure | AutoCount | AutoPoints(_) => "Auto",
-            Text if id == "/sheet/title" || id.starts_with("/options/box/") => "Auto",
+            Text if id.starts_with("/options/box/") => "Auto",
             Text => "Blank",
             _ => "",
         },
@@ -1171,8 +1168,6 @@ pub fn label(cfg: &Config, id: &str) -> String {
     }
     match id {
         "/grid/square" => "Grid".into(),
-        "/sheet/show_title" => "Title".into(),
-        "/sheet/show_distance" => "Distance".into(),
         _ => find(id).map_or("", |s| s.label).into(),
     }
 }
