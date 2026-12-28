@@ -22,8 +22,6 @@ pub struct Count {
     pub cols: i64,
     /// From one column to the next and one row to the next; 0 if there is one.
     pub apart: (Nm, Nm),
-    /// Different simulated distances, for steel.
-    pub distances: i64,
     /// Said when a typed number doesn't fit: "3 of 5 bulls fit".
     pub short: Option<String>,
     /// Each target, for styles whose targets can be placed by hand.
@@ -223,7 +221,7 @@ fn many(one: &str) -> String {
 }
 
 /// "1 dot", "9 dots".
-pub fn some(n: i64, one: &str) -> String {
+fn some(n: i64, one: &str) -> String {
     match n {
         1 => format!("1 {one}"),
         _ => format!("{n} {}", many(one)),
@@ -1786,7 +1784,6 @@ impl<'a> Draw<'a> {
         while !rows.is_empty() && self.row_places(&room, &heights(&rows)).is_none() {
             rows.remove(0);
         }
-        self.count.distances = rows.len() as i64;
         self.fits(rows.len() as i64, sims, "distance");
         if rows.is_empty() {
             return;

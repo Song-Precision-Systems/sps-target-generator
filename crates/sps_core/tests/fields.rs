@@ -232,15 +232,15 @@ fn counts_are_automatic_until_typed() {
 }
 
 #[test]
-fn summaries_show_the_real_count() {
-    let line = |c: &Config, s: Style| summary(c, s, &count(c, s));
+fn counts_are_what_is_on_the_sheet() {
     let mut c = Config::with_style(Style::DotDrill);
-    assert_eq!(line(&c, Style::DotDrill), "9 dots, 1 to 0.5 in");
-    assert_eq!(line(&c, Style::MultiBull), "5 bulls");
-    assert_eq!(line(&c, Style::Steel), "6 plates, 3 distances");
-    assert_eq!(line(&c, Style::PlateRack), "20 plates, 4 distances");
+    let drawn = |c: &Config, s: Style| count(c, s).drawn;
+    assert_eq!(drawn(&c, Style::DotDrill), 9);
+    assert_eq!(drawn(&c, Style::MultiBull), 5);
+    assert_eq!(drawn(&c, Style::Steel), 6);
+    assert_eq!(drawn(&c, Style::PlateRack), 20);
     set(&mut c, "/layout/cols", "1").unwrap();
-    assert_eq!(line(&c, Style::DotDrill), "3 dots, 1 to 0.5 in");
+    assert_eq!(drawn(&c, Style::DotDrill), 3);
     // Tiles and paper count for the styles that are not on show too.
     for s in Style::ALL {
         set(&mut c, "/style", &s.key()).unwrap();

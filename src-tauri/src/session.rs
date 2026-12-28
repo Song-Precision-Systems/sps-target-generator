@@ -10,7 +10,6 @@ use sps_core::help;
 use sps_core::model::{Config, Export, FieldId, Style, Units, MOST_SPOTS};
 use sps_core::scene::Rect;
 use sps_core::sheet::{self, Shown};
-use sps_core::targets::Count;
 use sps_core::units::{fmt_distance, AngleUnit, Size, IN, YD};
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -125,9 +124,6 @@ pub struct Session {
     undo: Vec<Config>,
     redo: Vec<Config>,
     last: Option<(Step, Instant)>,
-    /// What the target list says about each style, and the settings that was
-    /// for. Most changes are to the open target and leave the others alone.
-    summaries: Option<(Config, Vec<String>)>,
     changed: bool,
     /// Where things are saved. None = the file there could not be read, so it
     /// is left alone.
@@ -141,7 +137,6 @@ pub struct Session {
 pub struct StyleRow {
     key: String,
     label: String,
-    summary: String,
     help: &'static str,
 }
 
@@ -189,7 +184,6 @@ pub struct View {
     /// Left, top, right and bottom of the grid in inches, for the rulers.
     grid_box: [f64; 4],
     length_unit: String,
-    render_ms: f64,
     square: (String, String),
     /// The same for the small squares inside, if there are any.
     small_square: Option<(String, String)>,
@@ -199,7 +193,6 @@ pub struct View {
     fits: Vec<(i64, String)>,
     parts: Vec<Part>,
     distance: String,
-    summary: String,
     /// Said when a typed number of targets doesn't fit: "3 of 5 bulls fit".
     short: Option<String>,
     /// Placing targets one by one, for styles that can.
@@ -604,11 +597,9 @@ impl Session {
     pub fn view(&mut self) -> View {
         let notice = self.notice.take();
         let c = &self.config;
-        let start = Instant::now();
         let shown = sheet::build_page(c, &today(), self.page);
         self.page = shown.index;
         let svg = shown.scene.to_svg();
-        let render_ms = start.elapsed().as_secs_f64() * 1000.0;
         let (w, h) = c.paper.dims();
         let m = c.paper.margin;
         let grid = shown.scene.grid_box().unwrap_or(Rect {
@@ -645,37 +636,6 @@ impl Session {
             }
         }
         let square = c.grid.square.at(c.distance).max(1) as f64;
-        let mut summary = String::new();
-        let mut short = None;
-        let mut styles = Vec::new();
-        let known = self.summaries.take().filter(|(k, _)| k.same_elsewhere(c));
-        let (key, others) = known.unwrap_or_else(|| {
-            let other = |&s: &Style| {
-                let count = match s != c.style && fields::summary_counts(s) {
-                    true => fields::count(c, s),
-                    false => Count::default(),
-                };
-                fields::summary(c, s, &count)
-            };
-            (c.clone(), Style::ALL.iter().map(other).collect())
-        });
-        for (&s, other) in Style::ALL.iter().zip(&others) {
-            let row = StyleRow {
-                key: s.key(),
-                label: s.label().into(),
-                summary: match s == c.style {
-                    true => fields::summary(c, s, &shown.count),
-                    false => other.clone(),
-                },
-                help: help::style(s),
-            };
-            if s == c.style {
-                summary.clone_from(&row.summary);
-                short.clone_from(&shown.count.short);
-            }
-            styles.push(row);
-        }
-        self.summaries = Some((key, others));
         let panels = fields::panels(c, &shown.count);
         let hand = hand::panel(c, &shown.count, self.spot);
         let size = self.converting();
@@ -683,7 +643,14 @@ impl Session {
             version: env!("CARGO_PKG_VERSION"),
             style: c.style.key(),
             title: c.style.label().into(),
-            styles,
+            styles: Style::ALL
+                .iter()
+                .map(|&s| StyleRow {
+                    key: s.key(),
+                    label: s.label().into(),
+                    help: help::style(s),
+                })
+                .collect(),
             units: panels.units,
             grid: panels.grid,
             paper: panels.paper,
@@ -712,15 +679,13 @@ impl Session {
             paper_size: [inch(w), inch(h)],
             grid_box: [grid.x0, grid.y0, grid.x1, grid.y1].map(inch),
             length_unit: c.units.length.label().into(),
-            render_ms,
             square: fields::square_note(c, 1),
             small_square: fields::small_note(c),
             squares: [grid.w(), grid.h()].map(|v| v as f64 / square),
             fits: fields::grid_fits(c),
             parts,
             distance: fmt_distance(c.distance, c.units.distance),
-            summary,
-            short,
+            short: shown.count.short.clone(),
             hand,
             covers,
             converter: (size.format(c.units.length), convert::rows(size, c)),
@@ -766,32 +731,6 @@ mod tests {
 
     fn set(s: &mut Session, step: Step, id: &str, value: &str) -> Result<(), String> {
         s.change(step, |c| fields::set(c, id, value))
-    }
-
-    /// The target list is only worked out again when it could be different.
-    #[test]
-    fn remembered_summaries_are_the_right_ones() {
-        let mut s = Session::default();
-        for (id, value) in [
-            ("/grid/square", "2 in"),
-            ("/style", "dot_drill"),
-            ("/layout/rows", "2"),
-            ("/style", "steel"),
-            ("/paper/size", "tabloid"),
-            ("/units/length", "mm"),
-            ("/aim/size", "30 mm"),
-            ("/style", "sight_in"),
-        ] {
-            set(&mut s, Step::Alone, id, value).unwrap();
-            let mut fresh = Session {
-                config: s.config.clone(),
-                ..Session::default()
-            };
-            let list = |s: &mut Session| -> Vec<String> {
-                s.view().styles.into_iter().map(|r| r.summary).collect()
-            };
-            assert_eq!(list(&mut s), list(&mut fresh), "{id}");
-        }
     }
 
     #[test]
@@ -1077,7 +1016,7 @@ mod tests {
         s.new_target().unwrap();
         s.load_preset("Mine").unwrap();
         assert_eq!(s.config.options.rack.per_row, 7);
-        assert_eq!(s.view().summary, "9 dots, 1 to 0.5 in");
+        assert_eq!(s.config.options.dots.largest.at(s.config.distance), IN);
     }
 
     #[test]
@@ -1087,16 +1026,8 @@ mod tests {
         assert_eq!(s.view().short, None);
         set(&mut s, Step::Alone, "/options/bull/count", "40").unwrap();
         let v = s.view();
-        let n = v.summary.split(' ').next().unwrap();
+        let n = fields::count(&s.config, Style::MultiBull).drawn;
         assert_eq!(v.short, Some(format!("{n} of 40 bulls fit")));
-        assert_eq!(
-            v.styles[Style::ALL
-                .iter()
-                .position(|s| *s == Style::MultiBull)
-                .unwrap()]
-            .summary,
-            v.summary
-        );
     }
 
     #[test]

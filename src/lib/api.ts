@@ -38,7 +38,7 @@ export interface View {
   version: string;
   style: string;
   title: string;
-  styles: { key: string; label: string; summary: string; help: string }[];
+  styles: { key: string; label: string; help: string }[];
   units: Field[];
   grid: Field[];
   paper: Field[];
@@ -56,7 +56,6 @@ export interface View {
   /** Left, top, right and bottom of the grid, in inches. */
   grid_box: [number, number, number, number];
   length_unit: LengthUnit;
-  render_ms: number;
   square: [string, string];
   /** The same for the small squares inside, if there are any. */
   small_square: [string, string] | null;
@@ -68,7 +67,6 @@ export interface View {
       right and bottom, in inches. */
   parts: { id: string; label: string; boxes: [number, number, number, number][] }[];
   distance: string;
-  summary: string;
   /** Said when a typed number of targets does not fit. */
   short: string | null;
   /** Placing targets one by one, for styles that can. `total` is 0 when off. */

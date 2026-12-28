@@ -10,7 +10,7 @@ use crate::help;
 use crate::model::*;
 use crate::page;
 use crate::slide::{self, angle_step, length_step, Slide, Slider};
-use crate::targets::{some, Count};
+use crate::targets::Count;
 use crate::units::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1066,58 +1066,6 @@ pub fn count(cfg: &Config, style: Style) -> Count {
     cfg.switch_style(style);
     cfg.clean();
     page::count(&cfg)
-}
-
-/// Whether [`summary`] says how many targets a style has.
-pub fn summary_counts(style: Style) -> bool {
-    use Style::*;
-    !matches!(style, TallTarget | BoxTest | Ladder | Blank)
-}
-
-/// One line about a style with its current settings: "9 dots, 1 to 0.5 in".
-pub fn summary(cfg: &Config, style: Style, count: &Count) -> String {
-    let start = StyleState::for_style(style);
-    let (aim, layout) = match cfg.stash.get(&style) {
-        _ if style == cfg.style => (&cfg.aim, &cfg.layout),
-        Some(s) => (&s.aim, &s.layout),
-        None => (&start.aim, &start.layout),
-    };
-    let n = count.drawn;
-    let o = &cfg.options;
-    let u = cfg.units.length;
-    match style {
-        Style::SightIn => some(n, "aim point"),
-        // Every dot may have a size of its own.
-        Style::DotDrill if layout.custom => some(n, "dot"),
-        Style::DotDrill => {
-            let (from, to) = (o.dots.largest, o.dots.smallest);
-            // The unit once is enough if both have the same.
-            let from = match from.unit_label(u) == to.unit_label(u) {
-                true => from.step_label(1, u),
-                false => from.format(u),
-            };
-            format!("{}, {from} to {}", some(n, "dot"), to.format(u))
-        }
-        Style::LoadDev => format!(
-            "{}, {} ladder",
-            some(n, "bull"),
-            match o.load.kind {
-                LadderKind::Charge => "charge",
-                LadderKind::Seating => "depth",
-            }
-        ),
-        Style::TallTarget => format!("Turret tracking, {}", o.tall.tick.format(u)),
-        Style::BoxTest => format!("4 corners, {}", o.box_test.size.format(u)),
-        Style::MultiBull => some(n, "bull"),
-        Style::AimGrid => format!("{}, {}", some(n, "aim point"), aim.size.format(u)),
-        Style::Ladder => format!("Angular rulers, {}", o.ladder.tick.format(u)),
-        Style::Steel | Style::PlateRack => format!(
-            "{}, {}",
-            some(n, "plate"),
-            some(count.distances, "distance")
-        ),
-        Style::Blank => "No aim points".into(),
-    }
 }
 
 /// What one grid square equals: "1 in = 0.955 MOA", or the length of an

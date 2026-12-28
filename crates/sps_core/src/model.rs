@@ -843,39 +843,6 @@ impl Config {
         c
     }
 
-    /// Whether every style but the open one would look the same with either of
-    /// these. What is left out below is the open target's own, or can't change
-    /// how many targets fit.
-    pub fn same_elsewhere(&self, other: &Self) -> bool {
-        let Self {
-            version: _,
-            style,
-            units,
-            distance,
-            paper,
-            tile,
-            grid: _,
-            layout: _,
-            aim: _,
-            ink: _,
-            options,
-            stash,
-            card,
-            sheet,
-            export: _,
-            angle_was: _,
-        } = other;
-        self.style == *style
-            && self.units == *units
-            && self.distance == *distance
-            && self.paper == *paper
-            && self.tile == *tile
-            && self.options == *options
-            && self.stash == *stash
-            && self.card == *card
-            && self.sheet == *sheet
-    }
-
     /// Change target, keeping paper, units, data card and header, and
     /// remembering this style's own settings for later.
     pub fn switch_style(&mut self, style: Style) {

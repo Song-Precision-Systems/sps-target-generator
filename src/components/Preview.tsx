@@ -283,15 +283,6 @@ const Pages = memo(function Pages() {
   );
 });
 
-const UPDATE_NOTES = {
-  latest: "Latest",
-  ready: "Update Ready",
-  checking: "Checking",
-  offline: "Offline",
-  unset: "",
-  off: "",
-};
-
 /** A frame around the target the panel is about. Only on screen. */
 const Picked = memo(function Picked({ box, w, h }: { box: View["covers"][number]; w: number; h: number }) {
   if (!box) return null;
@@ -383,67 +374,41 @@ function Hover({ report, scale }: { report: RefObject<(h: Hit | null) => void>; 
   );
 }
 
-type Cursor = [number, number] | null;
-type Report = RefObject<(c: Cursor) => void>;
-
-/** Where the pointer is on the sheet, or else how large the sheet is. The
-    pointer moves often, so nothing but this is drawn again when it does. */
-function PointerReadout({ report }: { report: Report }) {
-  const { view } = useApp();
-  const [cursor, setCursor] = useState<Cursor>(null);
-  useLayoutEffect(() => {
-    report.current = setCursor;
-  }, [report]);
-  const k = PER_INCH[view.length_unit];
-  const places = view.length_unit === "in" ? 2 : 1;
-  const [w, h] = view.paper_size;
-  return cursor
-    ? `${(cursor[0] * k).toFixed(places)}, ${(cursor[1] * k).toFixed(places)} ${view.length_unit}`
-    : `${+(w * k).toFixed(places)} \u00d7 ${+(h * k).toFixed(places)} ${view.length_unit}`;
-}
-
-/** A line of the status bar that opens what it is about. */
-const Link = ({ className, ...rest }: React.ComponentProps<typeof Button>) => (
-  <Button
-    variant="ghost"
-    size="xs"
-    className={cn("text-[0.6875rem] font-normal text-muted-foreground tabular-nums", className)}
-    {...rest}
-  />
+/** A part of the info bar that opens its setting. */
+const Info = (props: React.ComponentProps<typeof Button>) => (
+  <Button variant="ghost" size="xs" className="text-xs font-normal tabular-nums" {...props} />
 );
 
-const StatusBar = memo(function StatusBar({ report }: { report: Report }) {
-  const { view, update, open, goTo } = useApp();
-  const note = UPDATE_NOTES[update.state];
+/** What matters before printing: the paper on the left, the scale on the centre
+    line, the distance on the right. The scale gives way when something doesn't
+    fit. */
+const InfoBar = memo(function InfoBar() {
+  const { view, goTo } = useApp();
+  const paper = view.paper.find((f) => f.id === "/paper/size");
+  // "Letter 8.5 x 11 in" without its size, which can be turned or typed.
+  const label = paper?.options.find(([value]) => value === paper.value)?.[1] ?? "";
+  const name = label.replace(/ [\d.]+ \u00d7.*/, "");
+  const size = view.paper_size.map((v) => +(v * PER_INCH[view.length_unit]).toFixed(2));
   return (
-    <footer className="line-t flex h-7 shrink-0 items-center gap-2 overflow-hidden bg-sidebar px-2 text-[0.6875rem] whitespace-nowrap text-muted-foreground tabular-nums">
-      <Link onClick={() => goTo("/grid/square")}>
-        <span>
-          Square {view.square[0]} = <span className="text-foreground">{view.square[1]}</span>
-          <span className="@max-[420px]:hidden"> at {view.distance}</span>
-        </span>
-      </Link>
-      {view.small_square && (
-        <Link className="@max-[600px]:hidden" onClick={() => goTo("/grid/divisions")}>
+    <footer className="line-t grid h-7 shrink-0 grid-cols-[1fr_auto_1fr] items-center overflow-hidden bg-sidebar px-[7px] whitespace-nowrap">
+      <div className="flex min-w-0">
+        <Info onClick={() => goTo("/paper/size")}>
           <span>
-            Small {view.small_square[0]} = <span className="text-foreground">{view.small_square[1]}</span>
+            {name}
+            <span className="@max-[560px]:hidden">
+              , {size.join(" \u00d7 ")} {view.length_unit}
+            </span>
           </span>
-        </Link>
-      )}
+        </Info>
+      </div>
       {view.short ? (
-        <span className="shrink-0 px-2 text-foreground">{view.short}</span>
+        <span role="status" className="text-xs">{view.short}</span>
       ) : (
-        <span className="shrink-0 px-2 @max-[1000px]:hidden">{view.summary}</span>
+        <Info onClick={() => goTo("/grid/square")}>{view.square.join(" = ")}</Info>
       )}
-      <span className="flex-1" />
-      <span className="shrink-0 px-2 @max-[800px]:hidden">
-        <PointerReadout report={report} />
-      </span>
-      <span className="shrink-0 px-2 @max-[800px]:hidden">{view.render_ms.toFixed(1)} ms</span>
-      <Link onClick={() => open("updates")}>
-        {note && <span className="size-1.5 rounded-full bg-primary" />}v{view.version}
-        {note && ` ${note}`}
-      </Link>
+      <div className="flex min-w-0 justify-end">
+        <Info onClick={() => goTo("/distance")}>{view.distance}</Info>
+      </div>
     </footer>
   );
 });
@@ -483,6 +448,27 @@ function useDensity() {
   return density;
 }
 
+/** `scale`, but only once it has stopped changing. Until then the drawing that
+    is there is stretched, which costs next to nothing. Drawing it again for
+    every frame of a zoom keeps the graphics card busy. */
+function useCalm(scale: number) {
+  const [calm, setCalm] = useState(scale);
+  /** The first ones, while the window opens, are used right away. */
+  const open = useRef(false);
+  useEffect(() => {
+    const timer = setTimeout(() => (open.current = true), 500);
+    return () => clearTimeout(timer);
+  }, []);
+  useLayoutEffect(() => {
+    if (calm === scale) return;
+    // Too far from what is there, it would look blurred or waste memory.
+    if (!open.current || Math.abs(Math.log2(scale / calm)) > 1) return setCalm(scale);
+    const timer = setTimeout(() => setCalm(scale), 120);
+    return () => clearTimeout(timer);
+  }, [scale, calm]);
+  return calm;
+}
+
 export function Preview() {
   const { view, act, goTo, left: section, right: tool, narrow } = useApp();
   /** A panel lies over the sheet: a press only closes it. */
@@ -490,7 +476,6 @@ export function Preview() {
   const zoom = useZoom();
   const ppi = useScreenPpi();
   const density = useDensity();
-  const report = useRef<(c: Cursor) => void>(() => {});
   const point = useRef<(h: Hit | null) => void>(() => {});
   const [space, setSpace] = useState(false);
   const [held, setHeld] = useState(false);
@@ -503,10 +488,14 @@ export function Preview() {
   /** Room for the rulers, if they are on. */
   const ruler = view.app.rulers ? RULER : 0;
   const scale = ppi * zoom.value;
-  // Redrawn in steps while zooming, not on every frame.
-  const step = 2 ** (Math.floor(Math.log2((scale * density) / 1000) * 4) / 4);
+  const calm = useCalm(scale);
+  // Redrawn in steps, not for every small change.
+  const step = 2 ** (Math.floor(Math.log2((calm * density) / 1000) * 4) / 4);
   // Whole, even pixels: the sheet's edges and its middle are sharp.
-  const [pw, ph] = [w, h].map((v) => Math.max(2, Math.round((v * scale) / 2) * 2)) as [number, number];
+  const pixels = (v: number, scale: number) => Math.max(2, Math.round((v * scale) / 2) * 2);
+  const [pw, ph] = [pixels(w, scale), pixels(h, scale)];
+  /** As large as the sheet was last drawn. */
+  const [cw, ch] = [pixels(w, calm), pixels(h, calm)];
   const [x, y] = [
     Math.max(EDGE + ruler, Math.floor((room[0] - pw + ruler) / 2)),
     Math.max(EDGE + ruler, Math.floor((room[1] - ph + ruler) / 2)),
@@ -714,7 +703,6 @@ export function Preview() {
               if (!p) return;
               const [cx, cy] = [((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h];
               const hit = hitAt(view, cx, cy, pw / w);
-              report.current(hit && [cx, cy]);
               if (held || menu.current) return;
               point.current(space ? null : hit);
               e.currentTarget.toggleAttribute("data-hit", !!hit);
@@ -725,7 +713,6 @@ export function Preview() {
             }}
             onLostPointerCapture={drop}
             onPointerLeave={() => {
-              report.current(null);
               if (!menu.current) point.current(null);
             }}
           >
@@ -735,7 +722,19 @@ export function Preview() {
                 className="absolute bg-white"
                 style={{ left: x, top: y, width: pw, height: ph }}
               >
-                <Sheet svg={view.svg} label={view.title} step={step} />
+                <div
+                  className="absolute top-0 left-0 origin-top-left"
+                  style={{
+                    width: cw,
+                    height: ch,
+                    ...(calm !== scale && {
+                      transform: `scale(${pw / cw}, ${ph / ch})`,
+                      willChange: "transform",
+                    }),
+                  }}
+                >
+                  <Sheet svg={view.svg} label={view.title} step={step} />
+                </div>
                 {section === "layout" && view.hand && view.hand.total > 0 && (
                   <Picked box={view.covers[view.hand.picked] ?? null} w={w} h={h} />
                 )}
@@ -770,7 +769,7 @@ export function Preview() {
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      <StatusBar report={report} />
+      <InfoBar />
     </main>
   );
 }

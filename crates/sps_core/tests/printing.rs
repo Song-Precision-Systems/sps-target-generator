@@ -180,7 +180,6 @@ fn nothing_is_split_by_slashes() {
                     }
                 }
             }
-            check(&fields::summary(&c, style, &fields::count(&c, style)));
         }
     }
     PaperSize::ALL.iter().for_each(|p| check(p.label()));
