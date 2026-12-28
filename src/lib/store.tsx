@@ -4,7 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { toast } from "sonner";
 import { change, host, type Changes, type UpdateStatus, type View } from "./api";
 import { still } from "./motion";
-import { isLeft, sectionOf, TITLES, type Left, type Right, type SectionId } from "./sections";
+import { isInner, isLeft, sectionOf, TITLES, type Left, type Right, type SectionId } from "./sections";
 
 export type Side = "left" | "right";
 type Update =
@@ -28,6 +28,8 @@ interface App {
   presetCalls: number;
   open: (s: SectionId) => void;
   close: (s: Side) => void;
+  /** From an inner section to what was open before it, or else to Settings. */
+  back: () => void;
   /** Hide both sides, or bring back what was there. */
   togglePanels: () => void;
   /** Open the section with this setting, and point it out. `focus` puts the
@@ -158,6 +160,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [wide, setWide] = useState(remembered);
   const [over, setOver] = useState(NONE);
   const [presetCalls, setPresetCalls] = useState(0);
+  /** What Back returns to, the last one first, and what is open now. */
+  const past = useRef<SectionId[]>([]);
+  const here = useRef<SectionId | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const [update, setUpdate] = useState<Update>({ state: "checking" });
   const [installing, setInstalling] = useState(false);
@@ -199,6 +204,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const open = useCallback(
     (s: SectionId) => {
+      const now = here.current;
+      if (!isInner(s)) {
+        // One on the other side leaves this one open, if there is room.
+        if (narrow || !isLeft(s)) past.current = [];
+      } else if (now !== s) past.current = now ? [now, ...past.current] : [];
       const part = isLeft(s) ? { left: s } : { right: s };
       if (narrow) setOver({ ...NONE, ...part });
       else setWide((now) => ({ ...now, ...part }));
@@ -217,6 +227,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [narrow],
   );
+  const back = useCallback(() => {
+    const [to = "settings", ...rest] = past.current;
+    // The button goes away with the section, so the keyboard moves on.
+    if (document.activeElement?.matches("aside :focus-visible")) {
+      document.querySelector<HTMLElement>("nav[data-side=right] [data-state=on]")?.focus();
+    }
+    here.current = null;
+    open(to);
+    past.current = rest;
+  }, [open]);
   /** What was open before both sides were hidden. */
   const hidden = useRef(OPEN);
   const togglePanels = useCallback(() => {
@@ -237,6 +257,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => localStorage.setItem(MEMORY, JSON.stringify(wide)), [wide]);
   useEffect(() => setOver(NONE), [narrow]);
   const { left, right } = narrow ? over : wide;
+  useEffect(() => {
+    here.current = right ?? (narrow ? left : null);
+  }, [left, right, narrow]);
 
   const checkUpdate = useCallback(async () => {
     const n = ++checks.current;
@@ -325,11 +348,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const app = useMemo<App | null>(
     () =>
       view && {
-        view, run, act, edit, left, right, presetCalls, open, close, togglePanels, goTo, narrow, update,
+        view, run, act, edit, left, right, presetCalls, open, close, back, togglePanels, goTo, narrow, update,
         checkUpdate, installing, downloaded, installUpdate, busy, format, exportSheet, print,
       },
     [
-      view, run, act, edit, left, right, presetCalls, open, close, togglePanels, goTo, narrow, update,
+      view, run, act, edit, left, right, presetCalls, open, close, back, togglePanels, goTo, narrow, update,
       checkUpdate, installing, downloaded, installUpdate, busy, format, exportSheet, print,
     ],
   );

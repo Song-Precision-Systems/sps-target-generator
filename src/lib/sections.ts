@@ -24,6 +24,9 @@ export const TITLES: Record<SectionId, string> = {
 const LEFT: string[] = ["target", "layout", "grid", "header", "card", "paper"] satisfies Left[];
 export const isLeft = (s: SectionId): s is Left => LEFT.includes(s);
 
+/** Opened from inside Settings or a menu, with no button on the side. */
+export const isInner = (s: SectionId | null) => s === "updates" || s === "about";
+
 /** Looks, not places. */
 export const TEXT_AND_INK = ["/layout/numbering", "/layout/text_size", "/layout/line_weight", "/ink"];
 

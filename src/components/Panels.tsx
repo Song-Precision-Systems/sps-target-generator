@@ -4,7 +4,8 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { cn } from "cn";
-import { isLeft, TITLES, type Left, type Right, type SectionId } from "../lib/sections";
+import { Button } from "@/components/ui/button";
+import { isInner, isLeft, TITLES, type Left, type Right, type SectionId } from "../lib/sections";
 import { useApp, type Side } from "../lib/store";
 import { IconButton } from "./Controls";
 import { AboutPane } from "./panes/AboutPane";
@@ -54,8 +55,7 @@ const RIGHT: [Right, LucideIcon][] = [
 export function Rail({ side }: { side: Side }) {
   const { left, right, open, close, update } = useApp();
   const now = side === "left" ? left : right;
-  // These two have no button of their own.
-  const lit = now === "updates" || now === "about" ? "settings" : now;
+  const lit = isInner(now) ? "settings" : now;
   return (
     <nav
       aria-label={side === "left" ? "Sheet" : "Tools"}
@@ -89,7 +89,7 @@ export function Rail({ side }: { side: Side }) {
 
 /** The section that is open on one side. */
 export function Panel({ side }: { side: Side }) {
-  const { left, right, close, narrow } = useApp();
+  const { left, right, close, back, narrow } = useApp();
   const section = side === "left" ? left : right;
   if (!section) return null;
   const Body = PANES[section];
@@ -108,7 +108,10 @@ export function Panel({ side }: { side: Side }) {
     >
       <header className="flex line-b h-9 shrink-0 items-center justify-between pr-1 pl-4">
         <h2 className="text-xs font-medium">{title}</h2>
-        <IconButton icon={X} name="Close Panel" onClick={() => close(side)} />
+        <div className="flex items-center gap-1">
+          {isInner(section) && <Button variant="ghost" onClick={back}>Back</Button>}
+          <IconButton icon={X} name="Close Panel" onClick={() => close(side)} />
+        </div>
       </header>
       <div key={section} className="panel-scroll min-h-0 flex-1">
         <Body />

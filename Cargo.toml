@@ -4,7 +4,7 @@ members = ["crates/sps_core", "crates/sps_export", "crates/sps_cli", "src-tauri"
 default-members = ["crates/sps_core", "crates/sps_export", "crates/sps_cli"]
 
 [workspace.package]
-version = "1.6.1"
+version = "1.6.2"
 edition = "2021"
 authors = ["Song Precision Systems"]
 license = "GPL-3.0-or-later"
