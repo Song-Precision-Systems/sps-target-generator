@@ -205,6 +205,7 @@ pub fn field(id: &str) -> &'static str {
         "/card/weight" => "Thickness of the lines around the boxes.",
 
         "/export/format" => "PDF is best for printing. PNG is a picture. SVG is for editing in drawing programs.",
+        "/export/save_ink" => "Leaves tiny gaps inside solid shapes, thick lines and grid lines. Sizes, edges and colors stay the same. Applies to printing and saved files.",
         "/export/dpi" => "Sharpness of the picture, in dots per inch. Higher is sharper and makes a larger file.",
         "/export/copies" => "How many copies of the target to make.",
         "/export/name" => "Name for saved files. {Style}, {Distance} and {YYYY-MM-DD} are filled in for you.",

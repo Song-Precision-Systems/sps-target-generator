@@ -475,6 +475,7 @@ const CARD: &[Spec] = &[
 
 const EXPORT: &[Spec] = &[
     f("/export/format", "Format", Choice(Format::options)),
+    f("/export/save_ink", "Save Ink", Toggle),
     f("/export/dpi", "DPI", Count),
     f("/export/copies", "Copies", Count),
     f("/export/name", "File Name", Text),

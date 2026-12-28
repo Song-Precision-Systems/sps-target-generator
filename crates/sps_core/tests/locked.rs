@@ -95,6 +95,7 @@ const CHANGES: &[(&str, &str)] = &[
     ("/sheet/small_note", "true"),
     ("/sheet/crop_marks", "true"),
     ("/card/on", "false"),
+    ("/export/save_ink", "true"),
 ];
 
 /// FNV-1a. Written out here so that it can never change.
@@ -122,6 +123,9 @@ struct Kind {
 fn measure(kind: &mut Kind, i: &Item) {
     let print = &mut kind.print;
     print.nums(&[i.weight.into(), i.fill.is_some().into(), i.dotted.into()]);
+    if let Some(d) = i.dash {
+        print.nums(&[d.on, d.off, d.skip]);
+    }
     match &i.shape {
         Shape::Line(a, b) => print.nums(&[a.x, a.y, b.x, b.y]),
         Shape::Rect(r) => print.nums(&[r.x0, r.y0, r.x1, r.y1]),

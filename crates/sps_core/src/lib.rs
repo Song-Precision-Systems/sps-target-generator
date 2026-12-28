@@ -7,6 +7,7 @@ pub mod fields;
 pub mod grid;
 pub mod hand;
 pub mod help;
+pub mod ink;
 pub mod model;
 pub mod page;
 pub mod parts;

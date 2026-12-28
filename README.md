@@ -35,6 +35,7 @@ There are eleven styles. Each name links to a sample PDF.
 - **Zeroing Dot:** an estimate of where to hit up close for a zero farther out, from your scope height and muzzle velocity. Confirm the zero at its real distance.
 - **Paper:** Letter, Legal, Tabloid, A4, A3 or a custom size.
 - **Large Targets:** one target split across several sheets to tape together, up to 10 ft on a side, with overlap and alignment marks.
+- **Save Ink:** prints and saves sheets with about 8 to 21% less ink, depending on the target. It leaves tiny gaps inside solid shapes, thick lines and grid lines. Sizes, edges and colors stay the same.
 - **Data Card:** boxes for the date, distance, conditions, rifle, cartridge, reloading data and notes, printed under the target.
 - **Presets:** save a target with all of its settings and load it again later.
 - **Click to Edit:** click anything on the sheet to open its setting. Right-click a target to edit, duplicate, center or delete it.

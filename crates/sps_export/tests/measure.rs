@@ -369,6 +369,17 @@ fn every_target_is_true_to_size() {
 }
 
 #[test]
+fn saving_ink_keeps_every_size() {
+    for &style in Style::ALL {
+        let mut c = Config::with_style(style);
+        c.export.save_ink = true;
+        let scenes = sheet::build(&c, "").pages;
+        let pages = read(&sps_export::pdf(&scenes, 1).unwrap());
+        check(&scenes[0], &pages[0]);
+    }
+}
+
+#[test]
 fn tiled_pages_are_true_to_size() {
     let mut c = Config::with_style(Style::TallTarget);
     c.options.tall.range = 30;

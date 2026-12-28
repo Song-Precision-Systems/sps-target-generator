@@ -640,6 +640,45 @@ fn the_last_target_on_the_sheet_has_all_its_room() {
     assert_eq!(svg(&own), svg(&c));
 }
 
+/// Grids around each target are the same size before and after they are placed
+/// by hand, with an aim point in the middle that is larger or smaller.
+#[test]
+fn own_grids_keep_their_size_by_hand() {
+    for fill in [false, true] {
+        for middle in [IN / 4, IN * 3 / 2, 2 * IN] {
+            for size in [IN / 2, IN, 3 * IN] {
+                for paper in PaperSize::ALL {
+                    let mut c = Config::with_style(Style::SightIn);
+                    c.paper.size = *paper;
+                    c.grid.extent = GridExtent::Target;
+                    c.options.sight.fill = fill;
+                    c.aim.size = Size::nm(size);
+                    c.aim.centre.size = Some(Size::nm(middle));
+                    let mut own = c.clone();
+                    sps_core::fields::set(&mut own, "/layout/custom", "true").unwrap();
+                    let svg = |c: &Config| build(c, "").pages[0].to_svg();
+                    assert!(svg(&own) == svg(&c), "{fill} {middle} {size} {paper:?}");
+                }
+            }
+        }
+    }
+}
+
+/// On paper too narrow for the 25 mm bar there is only the 1 in one.
+#[test]
+fn scale_bars_stay_inside_narrow_margins() {
+    for width in 0..40 {
+        let mut c = Config::with_style(Style::Blank);
+        c.paper.size = PaperSize::Custom;
+        (c.paper.width, c.paper.height) = (3 * IN + width * MM / 2, 8 * IN);
+        c.paper.margin = 3 * IN / 4;
+        for edge in GridEdge::ALL {
+            c.grid.edge = *edge;
+            check_room(&c, &build(&c, "").pages[0], &format!("{width} {edge:?}"));
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 400,

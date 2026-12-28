@@ -593,6 +593,7 @@ pub struct Export {
     pub copies: i64,
     pub name: String,
     pub open_after: bool,
+    pub save_ink: bool,
     /// Load development only: pages that carry the ladder on.
     pub ladder_pages: i64,
 }
@@ -605,6 +606,7 @@ impl Default for Export {
             copies: 1,
             name: "SPS_{Style}_{Distance}_{YYYY-MM-DD}".into(),
             open_after: true,
+            save_ink: false,
             ladder_pages: 1,
         }
     }

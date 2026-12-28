@@ -88,6 +88,8 @@ pub enum Role {
     ScaleMm,
     Crop,
     Align,
+    /// Bare paper inside a shape, to save ink.
+    Gap,
 }
 
 impl Role {
@@ -132,6 +134,15 @@ pub struct Item {
     pub stroke: Arc<str>,
     pub fill: Option<Arc<str>>,
     pub dotted: bool,
+    pub dash: Option<Dash>,
+}
+
+/// Along a line: drawn, then not, over and over. It starts `skip` in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dash {
+    pub on: Nm,
+    pub off: Nm,
+    pub skip: Nm,
 }
 
 impl Item {
@@ -224,6 +235,7 @@ impl Canvas {
             stroke: self.ink.clone(),
             fill,
             dotted: false,
+            dash: None,
         });
     }
     pub fn line(&mut self, role: Role, a: P, b: P, weight: u32) {
@@ -373,6 +385,7 @@ fn mergeable(a: &Item, b: &Item) -> bool {
         && a.stroke == b.stroke
         && a.fill == b.fill
         && a.dotted == b.dotted
+        && a.dash == b.dash
         && !matches!(a.shape, Shape::Logo(..) | Shape::Circle(..))
         && std::mem::discriminant(&a.shape) == std::mem::discriminant(&b.shape)
 }
@@ -389,6 +402,12 @@ fn write_paint(s: &mut String, it: &Item) {
                 r#" stroke-linecap="round" stroke-dasharray="0 {}""#,
                 (w * 5.0).max(20.0)
             );
+        }
+        if let Some(d) = it.dash {
+            let _ = write!(s, r#" stroke-dasharray="{} {}""#, u(d.on), u(d.off));
+            if d.skip != 0 {
+                let _ = write!(s, r#" stroke-dashoffset="{}""#, u(d.skip));
+            }
         }
     }
 }
@@ -408,6 +427,7 @@ fn write_items(out: &mut String, items: &[Item]) {
                 && p.stroke == it.stroke
                 && p.fill == it.fill
                 && p.dotted == it.dotted
+                && p.dash == it.dash
         };
         if !painted.is_some_and(same) {
             paint.clear();

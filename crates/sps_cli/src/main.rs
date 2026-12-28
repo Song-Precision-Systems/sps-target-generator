@@ -17,6 +17,7 @@ sps-cli target --style <name> [options]
   --format <name>      pdf, png or svg; otherwise taken from the file name
   --dpi <number>       PNG resolution, 72 to 1200
   --copies <number>    PDF only
+  --save-ink           Targets only: tiny gaps where ink isn't needed
   -o, --out <file>     Where to save";
 
 fn help() -> String {
@@ -65,6 +66,7 @@ fn run(args: Vec<String>) -> Result<String, String> {
     let mut paper = Config::default().paper;
     let (mut format, mut out) = (None, None::<String>);
     let (mut dpi, mut copies) = (300u32, 1usize);
+    let mut save_ink = false;
     while let Some(flag) = args.next() {
         let mut value = || {
             let v = args.next().filter(|v| !v.starts_with("--"));
@@ -75,6 +77,7 @@ fn run(args: Vec<String>) -> Result<String, String> {
                 let v = value()?.replace('_', "-");
                 style = Some(pick(Style::ALL, name, &v).ok_or(format!("Unknown style: {v}"))?);
             }
+            "--save-ink" if target => save_ink = true,
             "--landscape" => paper.orientation = Orientation::Landscape,
             "--margin" => paper.margin = parse_length(&value()?, IN)?,
             "--format" => {
@@ -137,6 +140,7 @@ fn run(args: Vec<String>) -> Result<String, String> {
         (_, style) => Config::with_style(style.unwrap_or_default()),
     };
     cfg.paper = paper;
+    cfg.export.save_ink = save_ink;
     let pages = if target {
         sheet::build(&cfg, "").pages
     } else {
@@ -185,6 +189,7 @@ mod tests {
             "calibration --out --landscape",
             "calibration --margin -1in",
             "calibration --wat",
+            "calibration --save-ink",
         ] {
             assert!(call(bad).is_err(), "{bad}");
         }

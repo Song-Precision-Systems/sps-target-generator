@@ -3,6 +3,7 @@
 //! [`page::pages`], so they can never disagree.
 
 use crate::calibration;
+use crate::ink;
 use crate::model::{Config, Style};
 use crate::page;
 use crate::scene::Scene;
@@ -40,6 +41,9 @@ pub fn build(cfg: &Config, today: &str) -> Sheets {
     cfg.clean();
     let (mut pages, count) = page::pages(&cfg, today, 0, None);
     pages.extend((1..ladder_sheets(&cfg)).flat_map(|n| page::pages(&cfg, today, n, None).0));
+    if cfg.export.save_ink {
+        pages.iter_mut().for_each(ink::save);
+    }
     Sheets {
         shown: Shown::Target,
         pages,
@@ -76,8 +80,12 @@ pub fn build_page(cfg: &Config, today: &str, page: usize) -> Page {
     if ladder > 0 {
         count = page::count(&cfg);
     }
+    let mut scene = scenes.remove(0);
+    if cfg.export.save_ink {
+        ink::save(&mut scene);
+    }
     Page {
-        scene: scenes.remove(0),
+        scene,
         index: index as usize,
         total: total as usize,
         count,

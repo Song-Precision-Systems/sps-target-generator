@@ -726,6 +726,21 @@ impl<'a> Draw<'a> {
         if self.counting() {
             return (cells, reach);
         }
+        // Grids around each target make room for the one in the middle too, just
+        // as they do when all of them are placed by hand.
+        let grids = own.as_ref().map(|(at, look)| {
+            let d = self.like(look);
+            let r = d.aim_reach();
+            let its = d.under(r, low, d.labelled(r, &number, LabelSide::Below));
+            let far = match cells.len() {
+                1 => its,
+                _ => reach.max(its),
+            };
+            let places: Vec<P> = cells.iter().map(|c| c.c).collect();
+            let mut shared = self.place.share(&places, far);
+            shared[*at].middle = true;
+            (shared, far)
+        });
         for (i, (c, n)) in cells
             .iter()
             .zip(&self.numbers(cells.len() as i64))
@@ -740,7 +755,7 @@ impl<'a> Draw<'a> {
                 _ => self.aim_point(c.c, r, low, n),
             }
         }
-        (cells, reach)
+        grids.unwrap_or((cells, reach))
     }
 
     /// Find the aim point in the middle of the others, which reach `reach`. If
@@ -1904,6 +1919,7 @@ impl<'a> Draw<'a> {
             stroke: self.cv.ink.clone(),
             fill: filled.then(|| Arc::clone(&self.cv.ink)),
             dotted: false,
+            dash: None,
         });
     }
 }

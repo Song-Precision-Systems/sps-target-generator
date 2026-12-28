@@ -238,7 +238,12 @@ impl Footer {
         let note = Self::note(cfg, sheet);
         let label = |s| IN / 12 + text::width(Font::Mono, BAR_TEXT, 0, s);
         let both = SECOND_BAR + 25 * MM + label("25 MM");
-        let bars = if cfg.sheet.scale_bars { 2 } else { 0 };
+        // The longer bar only where it stays inside the margins.
+        let long = 25 * MM + label("25 MM") <= body.w();
+        let bars = match cfg.sheet.scale_bars {
+            true => 1 + usize::from(long),
+            false => 0,
+        };
         let beside = both <= body.w();
         let mut f = Self {
             bars,
@@ -259,7 +264,7 @@ impl Footer {
         f.note = card::fit(Font::Mono, f.note_size, &f.note, f.note_room);
         let bar_lines = match (bars, beside) {
             (0, _) => 0,
-            (_, true) => 1,
+            (1, _) | (_, true) => 1,
             _ => 2,
         };
         let note_lines = Nm::from(!f.note.is_empty() && (own_line || bars == 0));
