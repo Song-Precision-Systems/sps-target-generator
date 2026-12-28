@@ -1,14 +1,12 @@
 import { createContext, useContext, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-/** What the preview does when asked to zoom. */
 interface Moves {
   to: (v: number) => void;
   by: (k: number) => void;
   fit: () => void;
 }
 
-/** Zoom 1 = the size it prints. */
 interface Zoom extends Moves {
   value: number;
   set: (v: number) => void;
@@ -16,7 +14,6 @@ interface Zoom extends Moves {
 }
 
 const Context = createContext<Zoom | null>(null);
-/** Never changes, so asking to zoom does not redraw whoever asks. */
 const MovesContext = createContext<Moves | null>(null);
 
 export const clampZoom = (v: number) => Math.min(8, Math.max(0.1, v));

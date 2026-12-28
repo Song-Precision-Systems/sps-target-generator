@@ -8,7 +8,6 @@ import { Item, ItemActions, ItemContent, ItemTitle } from "@/components/ui/item"
 import { useApp } from "../../lib/store";
 import { Section } from "../Controls";
 
-/** One preset, with what can be done to it underneath. */
 function Entry({ name, children }: { name: string; children: ReactNode }) {
   return (
     <Item variant="outline" size="xs">
@@ -20,7 +19,6 @@ function Entry({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-/** A small button for one thing to do to a preset. */
 const Do = ({ name, go, focus }: { name: string; go: () => void; focus?: boolean }) => (
   <Button variant="outline" size="sm" className="min-w-0 px-0 text-[0.6875rem]" autoFocus={focus} onClick={go}>
     {name}
@@ -32,13 +30,10 @@ interface Question {
   to: "rename" | "delete";
 }
 
-/** Save the open target, or bring back a saved one. */
 export function PresetsPane() {
   const { view, act, presetCalls } = useApp();
   const [name, setName] = useState("");
-  /** What is being asked about a preset. */
   const [asking, setAsking] = useState<Question | null>(null);
-  /** The last one, so that the keyboard goes back to its button. */
   const [asked, setAsked] = useState<Question | null>(null);
   const cancel = () => (setAsked(asking), setAsking(null));
   const escape = (e: KeyboardEvent) => {
@@ -49,7 +44,6 @@ export function PresetsPane() {
   const box = useRef<HTMLInputElement>(null);
   const key = name.trim().toLowerCase();
   const taken = view.presets.some((p) => p.toLowerCase() === key);
-  // Each time Presets is asked for, but not when the app starts with it open.
   useEffect(() => {
     if (presetCalls) box.current?.focus();
   }, [presetCalls]);

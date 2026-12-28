@@ -1,4 +1,3 @@
-# Publishes the app that release.yml just built.
 set -euo pipefail
 
 bundle=target/release/bundle
@@ -11,8 +10,6 @@ cp "$bundle"/nsis/*_"$VERSION"_x64-setup.exe.sig "$out/exe.sig"
 cp "$bundle"/msi/*_"$VERSION"_x64_en-US.msi "$out/$name.msi"
 cp "$bundle"/msi/*_"$VERSION"_x64_en-US.msi.sig "$out/msi.sig"
 
-# What the app and the universal installer read. People install the setup.exe, so
-# that is what they get unless they used the .msi.
 OUT="$out" NAME="$name" node -e '
   const fs = require("fs"), { OUT, NAME, VERSION, GITHUB_REPOSITORY } = process.env;
   const file = (name, sig) => ({
@@ -25,7 +22,6 @@ OUT="$out" NAME="$name" node -e '
   fs.writeFileSync(`${OUT}/latest.json`, JSON.stringify(all, null, 2) + "\n");
 '
 
-# The files first, so that no manifest ever names one that is not there.
 gh release view beta > /dev/null 2>&1 ||
   gh release create beta --prerelease --target "$GITHUB_SHA" --title "App Files"
 gh release upload beta "$out/$name-setup.exe" "$out/$name.msi" --clobber
@@ -39,14 +35,11 @@ case "$VERSION" in
   gh release view installer > /dev/null 2>&1 ||
     gh release create installer --latest=false --target "$GITHUB_SHA" --title "Universal Installer"
   gh release upload installer "$out/latest.json" --clobber
-  # Only now, as the app reads the manifest of the latest release.
   gh release edit installer --prerelease=false --latest --target "$GITHUB_SHA"
-  # So that the source code on its page is this version's.
   git push --force origin "HEAD:refs/tags/installer" || echo "::warning::The installer tag was not moved"
   ;;
 esac
 
-# Files of versions that neither channel offers any more.
 gh release download installer --pattern latest.json --output "$out/stable.json" --clobber
 gh release view beta --json assets --jq '.assets[].name' | tr -d '\r' | while read -r old; do
   if [ "$old" != latest.json ] && ! grep -qF "/$old\"" "$out/latest.json" "$out/stable.json"; then

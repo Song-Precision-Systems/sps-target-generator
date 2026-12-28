@@ -8,7 +8,6 @@ import { Choice, Section } from "../Controls";
 
 const PLACE = ["/layout/snap", "/layout/auto_centre", "/layout/offset_x", "/layout/offset_y"];
 
-/** Moving and sizing targets one by one. */
 function Placing() {
   const { view } = useApp();
   const { act } = useActions();

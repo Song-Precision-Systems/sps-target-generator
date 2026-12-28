@@ -4,12 +4,10 @@ import { useActions, useApp } from "../../lib/store";
 import { Choices, Readout, Row, Stack } from "../Fields";
 import { Section } from "../Controls";
 
-/** One size in every unit at the open target's distance. */
 function Converter() {
   const { view } = useApp();
   const { run } = useActions();
   const id = useId();
-  // What is being typed. Null = show the size itself.
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [size, rows] = view.converter;

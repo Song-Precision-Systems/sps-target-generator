@@ -1,11 +1,8 @@
-//! Windows: exact printing through GDI, true screen size, and snap layouts on
-//! the custom maximize button.
-
 use super::{Platform, Printed};
-use sps_core::model::{Config, PaperSize};
-use sps_core::scene::Scene;
-use sps_core::units::{trim, IN, MM};
-use sps_export::Raster;
+use core_engine::model::{Config, PaperSize};
+use core_engine::scene::Scene;
+use core_engine::units::{trim, IN, MM};
+use export_engine::Raster;
 use std::ffi::c_void;
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
@@ -37,7 +34,6 @@ impl Platform for Windows {
         pages: &[Scene],
     ) -> Result<Printed, String> {
         let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
-        // The dialog needs a thread of its own, so the window keeps painting.
         std::thread::scope(|s| {
             s.spawn(|| unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -58,7 +54,6 @@ impl Platform for Windows {
             GetDpiForMonitor(monitor, MDT_RAW_DPI, &mut x, &mut y).ok()?;
         }
         let ppi = x as f64 / window.scale_factor().ok()?;
-        // Projectors and some TVs report nonsense.
         (40.0..=400.0).contains(&ppi).then_some(ppi)
     }
 
@@ -72,13 +67,10 @@ impl Platform for Windows {
     }
 }
 
-// ---------------------------------------------------------------- printing
-
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
-/// Ask the printer for this sheet's paper, at 100%.
 fn prepare(dm: &mut DEVMODEW, cfg: &Config, sheet: &Scene) {
     let paper = match cfg.paper.size {
         PaperSize::Letter => Some(DMPAPER_LETTER),
@@ -89,19 +81,16 @@ fn prepare(dm: &mut DEVMODEW, cfg: &Config, sheet: &Scene) {
         PaperSize::Custom => None,
     };
     let page = unsafe { &mut dm.Anonymous1.Anonymous1 };
-    // Whatever else names a paper size would compete with this one.
     dm.dmFields &= !(DM_PAPERSIZE | DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME);
     if let Some(p) = paper {
         page.dmPaperSize = p as i16;
         dm.dmFields |= DM_PAPERSIZE;
     } else {
-        // In tenths of a millimeter, as the paper is before it is turned.
         let tenths = |nm: i64| ((nm * 10 + MM / 2) / MM).min(i16::MAX as i64) as i16;
         page.dmPaperWidth = tenths(sheet.w.min(sheet.h));
         page.dmPaperLength = tenths(sheet.w.max(sheet.h));
         dm.dmFields |= DM_PAPERWIDTH | DM_PAPERLENGTH;
     }
-    // From the sheet itself: custom paper can be wide without being turned.
     page.dmOrientation = match sheet.w > sheet.h {
         true => DMORIENT_LANDSCAPE,
         false => DMORIENT_PORTRAIT,
@@ -111,11 +100,9 @@ fn prepare(dm: &mut DEVMODEW, cfg: &Config, sheet: &Scene) {
     dm.dmFields |= DM_ORIENTATION | DM_SCALE | DM_COPIES;
 }
 
-/// Memory the print dialog hands over, freed when done with.
 struct Global(HGLOBAL);
 
 impl Global {
-    /// The contents, held in place for as long as the result is kept.
     unsafe fn lock<T>(&self) -> Option<Locked<'_, T>> {
         if self.0.is_invalid() {
             return None;
@@ -173,7 +160,6 @@ unsafe fn print_dialog(
         Flags: PD_RETURNDEFAULT,
         ..Default::default()
     };
-    // Fails when there is no default printer; the dialog then picks one.
     let _ = PrintDlgW(&mut start);
     let mut d = PRINTDLGEXW {
         lStructSize: size_of::<PRINTDLGEXW>() as u32,
@@ -186,7 +172,6 @@ unsafe fn print_dialog(
         ..Default::default()
     };
     {
-        // Still owned by the dialog, so locked but not freed here.
         let settings = std::mem::ManuallyDrop::new(Global(d.hDevMode));
         let locked = settings.lock::<DEVMODEW>();
         if let Some(mut dm) = locked {
@@ -194,7 +179,6 @@ unsafe fn print_dialog(
         }
     }
     let opened = PrintDlgExW(&mut d);
-    // The dialog may have replaced both.
     let (settings, names) = (Global(d.hDevMode), Global(d.hDevNames));
     opened.map_err(|e| format!("Could not open the print dialog: {e}"))?;
     if d.dwResultAction != PD_RESULT_PRINT {
@@ -203,10 +187,8 @@ unsafe fn print_dialog(
     let device = device_name(&names).ok_or("No printer was chosen")?;
     let mut dm = settings.lock::<DEVMODEW>();
     if let Some(dm) = &mut dm {
-        // Whatever the driver's own page says, the sheet is not scaled.
         dm.Anonymous1.Anonymous1.dmScale = 100;
     }
-    // Copies the driver makes itself are not counted in `nCopies`.
     let copies = d.nCopies.max(1) as usize;
     let order: Vec<&Scene> = match d.Flags.contains(PD_COLLATE) {
         true => (0..copies).flat_map(|_| pages).collect(),
@@ -226,7 +208,6 @@ unsafe fn device_name(names: &Global) -> Option<Vec<u16>> {
     Some(text.as_wide().iter().copied().chain([0]).collect())
 }
 
-/// Deletes the printer's drawing surface however printing ends.
 struct Dc(HDC);
 impl Drop for Dc {
     fn drop(&mut self) {
@@ -236,8 +217,6 @@ impl Drop for Dc {
     }
 }
 
-/// Send the pages to a printer, dot for dot. `output` prints to a file.
-/// `devmode` must stay in place until this returns.
 unsafe fn print_pages(
     device: &[u16],
     devmode: Option<*const DEVMODEW>,
@@ -285,7 +264,6 @@ unsafe fn print_pages(
         ..Default::default()
     };
     if StartDocW(dc.0, &info) <= 0 {
-        // Also what "Print to PDF" returns when its save box is cancelled.
         return if GetLastError() == ERROR_CANCELLED {
             Ok(Printed::Cancelled)
         } else {
@@ -305,7 +283,6 @@ unsafe fn print_pages(
 }
 
 unsafe fn print_page(dc: HDC, page: &Scene, dpi: [i32; 2], paper: [i32; 2]) -> Result<(), String> {
-    // Very fine printers get whole-number blocks of dots, so nothing is resampled.
     let block = dpi.map(|d| (d + 599) / 600);
     let raster = Raster::new(
         page,
@@ -315,7 +292,6 @@ unsafe fn print_page(dc: HDC, page: &Scene, dpi: [i32; 2], paper: [i32; 2]) -> R
     if StartPage(dc) <= 0 {
         return Err("The printer could not start a page".into());
     }
-    // Drawing starts at the printable corner; step back to the paper's corner.
     let left =
         (paper[0] - raster.width as i32 * block[0]) / 2 - GetDeviceCaps(Some(dc), PHYSICALOFFSETX);
     let top =
@@ -359,14 +335,9 @@ unsafe fn print_page(dc: HDC, page: &Scene, dpi: [i32; 2], paper: [i32; 2]) -> R
     Ok(())
 }
 
-// ------------------------------------------------------------ snap layouts
-
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static BUTTON: OnceLock<isize> = OnceLock::new();
 
-/// The web page covers the window, so Windows can't tell where the maximize
-/// button is. An invisible child window over it answers for the button, which
-/// is what makes the snap layouts menu appear.
 unsafe fn snap_button(app: AppHandle, parent: HWND, [x, y, w, h]: [i32; 4]) {
     let _ = APP.set(app);
     let button = *BUTTON.get_or_init(|| {
@@ -447,14 +418,12 @@ unsafe extern "system" fn snap_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
 mod tests {
     use super::*;
 
-    /// Prints through "Microsoft Print to PDF" and leaves the file for
-    /// measuring. Run by hand: it needs that printer.
     #[test]
     #[ignore]
     fn print_to_file() {
         let out = std::env::var("SPS_PRINT_TO").expect("set SPS_PRINT_TO");
         let cfg = Config::default();
-        let pages = sps_core::sheet::build(&cfg, "").pages;
+        let pages = core_engine::sheet::build(&cfg, "").pages;
         let device = wide("Microsoft Print to PDF");
         let pages: Vec<&Scene> = pages.iter().collect();
         let done = unsafe { print_pages(&device, None, Some(&out), "SPS print test", &pages) };

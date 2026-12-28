@@ -1,5 +1,3 @@
-//! Settings and presets on disk, as JSON in the OS config folder.
-
 use crate::platform::{Host, Platform};
 use serde::Serialize;
 use serde_json::Value;
@@ -10,16 +8,12 @@ pub fn path(name: &str) -> PathBuf {
     Host::config_dir().join(name)
 }
 
-/// What a file holds, or nothing if there is none. Damaged files are set
-/// aside. An error means the file is there but can't be read right now, so it
-/// must not be written over.
 pub fn read(path: &Path) -> Result<Option<Value>, String> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("Could not read {}: {e}", path.display())),
     };
-    // Notepad may add a byte order mark.
     let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
     let value = serde_json::from_slice(text).ok();
     if value.is_none() {
@@ -28,7 +22,6 @@ pub fn read(path: &Path) -> Result<Option<Value>, String> {
     Ok(value)
 }
 
-/// Keep a copy beside the file, as `.bad`, `.bad2` and so on.
 pub fn set_aside(path: &Path) -> Result<(), String> {
     let free = (1..)
         .map(|n| match n {
@@ -58,7 +51,6 @@ pub fn save(path: &Path, text: &[u8]) -> Result<(), String> {
     replace(path, text).map_err(fail)
 }
 
-/// Write to a second file and swap it in, so a crash can't leave half a file.
 pub fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut temp = path.as_os_str().to_owned();
     temp.push(".new");
@@ -76,7 +68,6 @@ pub fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub mod tests {
     use super::*;
 
-    /// A folder of its own for one test, removed afterwards.
     pub struct Folder(pub PathBuf);
     impl Folder {
         pub fn new(name: &str) -> Self {

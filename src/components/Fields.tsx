@@ -1,5 +1,3 @@
-/* Settings from the core as inline rows. */
-
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Field as Line, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field";
@@ -10,14 +8,10 @@ import type { Field, Slide } from "../lib/api";
 import { complain, useActions, useApp, useSpot } from "../lib/store";
 import { Choice, Info, Segmented, ValueSlider } from "./Controls";
 
-/** Lights up when it is pointed out, a little wider than what is in it. */
 const SPOT = "relative -mx-2 -my-1 rounded-md px-2 py-1";
 
-/** Ties a text box to the error under it. */
 const errorId = (htmlId?: string) => htmlId && `${htmlId}-error`;
 
-/** Label on the left, control on the right. An error hangs under the row, so
-    nothing moves while the user is clicking. */
 export function Row({
   id,
   label,
@@ -28,21 +22,17 @@ export function Row({
   htmlFor,
   narrow,
 }: {
-  /** The setting it is for, so that it can be pointed out. */
   id?: string;
   label: string;
   help: string;
   children: ReactNode;
-  /** A slider under both. */
   below?: ReactNode;
   error?: string;
   htmlFor?: string;
-  /** The control is only as wide as it has to be. */
   narrow?: boolean;
 }) {
   const spot = useSpot<HTMLDivElement>(id);
   const bubble = useRef<HTMLDivElement>(null);
-  // Under the last row in view it would be out of sight.
   useEffect(() => {
     if (error) bubble.current?.scrollIntoView({ block: "nearest" });
   }, [error]);
@@ -71,7 +61,6 @@ export function Row({
   );
 }
 
-/** Label above, with something as wide as the panel below. */
 export function Stack({ id, label, help, children }: {
   id?: string;
   label: string;
@@ -92,12 +81,10 @@ export function Stack({ id, label, help, children }: {
   );
 }
 
-/** Something worked out, not set. */
 export function Readout({ label, help, value, same }: {
   label: string;
   help: string;
   value: string;
-  /** The same in another unit, after it. */
   same?: string;
 }) {
   return (
@@ -112,16 +99,9 @@ export function Readout({ label, help, value, same }: {
 
 let visits = 0;
 
-/** Wait this long after a keystroke before redrawing. */
 const PAUSE = 60;
-/** Wheel travel for one nudge; a touchpad sends many small pieces. */
 const NOTCH = 50;
 
-/**
- * Type to change: the sheet follows along. Enter or leaving the field settles
- * it, Escape puts it back. Arrow keys and the wheel nudge, ten times as far
- * with Shift.
- */
 export function TextValue({
   id,
   htmlId,
@@ -142,13 +122,10 @@ export function TextValue({
   list?: string;
   placeholder?: string;
   error?: string;
-  /** Shows errors; without it they are toasts. */
   onError?: (e: string) => void;
-  /** Next to something else in one box. */
   grouped?: boolean;
 }) {
   const { view, run } = useApp();
-  // What is being typed. Null = show the setting itself.
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const visit = useRef(0);
@@ -156,7 +133,6 @@ export function TextValue({
   const refused = useRef(false);
   const text = draft ?? value;
 
-  /** Send what was typed. A refused value puts the sheet back as it was. */
   const send = async (typed: string) => {
     clearTimeout(timer.current);
     const now = visit.current;
@@ -181,7 +157,6 @@ export function TextValue({
     return !problem;
   };
 
-  // A refused value stays on show until something else changes.
   useEffect(() => {
     if (refused.current) refused.current = false;
     else if (document.activeElement !== input.current) {
@@ -198,7 +173,6 @@ export function TextValue({
     if (problem) (onError ?? complain)(problem);
   };
 
-  // React's wheel listener is passive, so it can't stop the panel scrolling.
   useEffect(() => {
     const el = input.current;
     if (!el || !nudge) return;
@@ -261,14 +235,10 @@ export function TextValue({
   );
 }
 
-/** Changes closer together than this undo as one, as with held arrow keys. */
 const TOGETHER = 600;
 
-/** The sheet follows the slider. While one step is being drawn only the latest
-    one waits, so it never falls behind. */
 const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide }) {
   const { run } = useActions();
-  // The range stays put while it is being dragged.
   const [held, setHeld] = useState<Slide | null>(null);
   const visit = useRef(0);
   const last = useRef(-Infinity);
@@ -316,7 +286,6 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
   );
 });
 
-/** Any setting from the core, as one inline row. */
 export const FieldRow = memo(function FieldRow({ field }: { field: Field }) {
   const { edit } = useActions();
   const [error, setError] = useState("");
@@ -373,7 +342,6 @@ export const FieldRow = memo(function FieldRow({ field }: { field: Field }) {
   );
 });
 
-/** A setting with a few choices, all on show. */
 export const Choices = memo(function Choices({ field, label }: { field: Field; label: string }) {
   const { edit } = useActions();
   return (

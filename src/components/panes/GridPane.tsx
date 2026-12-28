@@ -9,8 +9,6 @@ import { Section } from "../Controls";
 const SIZE = ["/grid/square", "/grid/divisions"];
 const EDGES = ["/grid/extent", "/grid/edge"];
 
-/** The sizes to choose from. They stay where they are while one of them is in
-    use, or pressing one over and over would go on to ever smaller squares. */
 function useFits(view: View) {
   const shown = useRef(view.fits);
   const now = new Map(view.fits);

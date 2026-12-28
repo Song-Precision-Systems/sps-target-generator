@@ -1,6 +1,3 @@
-/* Small arrangements of shadcn/ui components, used by the bars and panels.
-   Everything drawn is one of the files in ./ui. */
-
 import { InfoIcon, type LucideIcon } from "lucide-react";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, KeyboardEvent, ReactNode } from "react";
@@ -14,8 +11,6 @@ import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-/** The small (i) that says what something does. Not a tab stop, so Tab still
-    goes from one value to the next. */
 export const Info = memo(function Info({ label, text }: { label: string; text: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -26,7 +21,6 @@ export const Info = memo(function Info({ label, text }: { label: string; text: s
           size="icon-xs"
           tabIndex={-1}
           aria-label={`About ${label}`}
-          // Pressing it shows the text too, and leaves the cursor where it was.
           onPointerDown={(e) => e.preventDefault()}
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => (e.preventDefault(), setOpen(true))}
@@ -42,7 +36,6 @@ export const Info = memo(function Info({ label, text }: { label: string; text: s
 
 type TipSide = ComponentProps<typeof TooltipContent>["side"];
 
-/** A name, and perhaps its keys, under the pointer. */
 export function Tip({ text, keys, side = "bottom", children }: {
   text: string;
   keys?: string;
@@ -60,7 +53,6 @@ export function Tip({ text, keys, side = "bottom", children }: {
   );
 }
 
-/** An icon with its name in a tooltip: a Toggle if it can be on, otherwise a Button. */
 export function IconButton({ icon: Icon, name, keys, side, pressed, ...rest }: {
   icon: LucideIcon;
   name: string;
@@ -70,7 +62,6 @@ export function IconButton({ icon: Icon, name, keys, side, pressed, ...rest }: {
 } & Omit<ComponentProps<"button">, "name" | "className">) {
   return (
     <Tip text={name} keys={keys} side={side}>
-      {/* Keeps the tooltip's own state off the toggle, and works while the button is off. */}
       <span className="inline-flex">
         {pressed === undefined ? (
           <Button variant="ghost" size="icon" aria-label={name} {...rest}>
@@ -86,7 +77,6 @@ export function IconButton({ icon: Icon, name, keys, side, pressed, ...rest }: {
   );
 }
 
-/** Settings that belong together, with a hairline between one group and the next. */
 export function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="p-4">
@@ -98,7 +88,6 @@ export function Section({ title, children }: { title?: string; children: ReactNo
   );
 }
 
-/** A few choices, all on show. */
 export function Segmented({ label, value, options, onChange }: {
   label: string;
   value: string;
@@ -124,7 +113,6 @@ export function Segmented({ label, value, options, onChange }: {
   );
 }
 
-/** One of a list. */
 export function Choice({ id, label, value, options, onChange }: {
   id?: string;
   label: string;
@@ -148,14 +136,10 @@ export function Choice({ id, label, value, options, onChange }: {
   );
 }
 
-/** How finely a long track is divided. */
 const TRACK = 2000;
 
-/** One with many steps gives the small ones more of the track, so that a size
-    is as easy to set on a large sheet as on a small one. */
 export function ValueSlider({ label, text, min, max, at, onSlide, onDone }: {
   label: string;
-  /** The value as people read it. */
   text: string;
   min: number;
   max: number;
@@ -165,17 +149,14 @@ export function ValueSlider({ label, text, min, max, at, onSlide, onDone }: {
 }) {
   const root = useRef<HTMLSpanElement>(null);
   const long = min >= 0 && max - min > 100;
-  // One that goes both ways fills from zero, not from the end.
   const both = min < 0 && max > 0;
   const part = (v: number) => `${((v - min) / (max - min)) * 100}%`;
   const fill = { "--from": part(Math.min(at, 0)), "--to": part(min + max - Math.max(at, 0)) };
-  // The part that takes the focus is what has to say all this.
   useEffect(() => {
     const thumb = root.current?.querySelector("[role=slider]");
     thumb?.setAttribute("aria-label", `${label} Slider`);
     thumb?.setAttribute("aria-valuetext", text);
   }, [label, text]);
-  // One press is one step, wherever on the track.
   const press = (e: KeyboardEvent) => {
     const by: Record<string, number> = {
       ArrowRight: 1,
@@ -211,7 +192,6 @@ export function ValueSlider({ label, text, min, max, at, onSlide, onDone }: {
         if (to !== undefined) onSlide(long ? Math.round(min + (max - min) * (to / TRACK) ** 2) : to);
       }}
       onValueCommit={onDone}
-      // A drag that ends where it began commits nothing.
       onLostPointerCapture={onDone}
     />
   );

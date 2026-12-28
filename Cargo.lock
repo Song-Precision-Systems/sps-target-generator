@@ -3,6 +3,18 @@
 version = 4
 
 [[package]]
+name = "accuracy_engine"
+version = "1.8.2"
+dependencies = [
+ "core_engine",
+ "export_engine",
+ "lopdf",
+ "proptest",
+ "resvg",
+ "serde_json",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -628,6 +640,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "core_engine"
+version = "1.8.2"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "ttf-parser",
+]
+
+[[package]]
 name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1047,6 +1069,17 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
+]
+
+[[package]]
+name = "export_engine"
+version = "1.8.2"
+dependencies = [
+ "core_engine",
+ "pdf-writer",
+ "png 0.17.16",
+ "resvg",
+ "svg2pdf",
 ]
 
 [[package]]
@@ -3579,14 +3612,14 @@ dependencies = [
 
 [[package]]
 name = "sps-target-generator"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "chrono",
+ "core_engine",
  "directories",
+ "export_engine",
  "serde",
  "serde_json",
- "sps_core",
- "sps_export",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3598,33 +3631,10 @@ dependencies = [
 
 [[package]]
 name = "sps_cli"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
- "sps_core",
- "sps_export",
-]
-
-[[package]]
-name = "sps_core"
-version = "1.8.1"
-dependencies = [
- "proptest",
- "serde",
- "serde_json",
- "ttf-parser",
-]
-
-[[package]]
-name = "sps_export"
-version = "1.8.1"
-dependencies = [
- "lopdf",
- "pdf-writer",
- "png 0.17.16",
- "proptest",
- "resvg",
- "sps_core",
- "svg2pdf",
+ "core_engine",
+ "export_engine",
 ]
 
 [[package]]

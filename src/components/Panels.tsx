@@ -51,7 +51,6 @@ const RIGHT: [Right, LucideIcon][] = [
   ["settings", Settings],
 ];
 
-/** One button for each section. Pressing the open one closes it. */
 export function Rail({ side }: { side: Side }) {
   const { view, left, right, open, close, update } = useApp();
   const onLeft = (side === "left") !== view.app.swap_bars;
@@ -88,7 +87,6 @@ export function Rail({ side }: { side: Side }) {
   );
 }
 
-/** The section that is open on one side. */
 export function Panel({ side }: { side: Side }) {
   const { view, left, right, close, back, narrow } = useApp();
   const section = side === "left" ? left : right;
@@ -100,7 +98,6 @@ export function Panel({ side }: { side: Side }) {
     <aside
       aria-label={title}
       data-side={side}
-      // 270px inside, so that halves and thirds of it are whole pixels.
       className={cn(
         "flex w-75.5 shrink-0 flex-col bg-background",
         onLeft ? "line-r" : "line-l",

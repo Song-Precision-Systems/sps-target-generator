@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { GripVertical } from "lucide-react";
 import { memo, useMemo, useState } from "react";
-import cartridges from "../../../crates/sps_core/assets/data/cartridges.json";
+import cartridges from "../../../crates/core_engine/assets/data/cartridges.json";
 import type { CardRow } from "../../lib/api";
 import { useActions, useApp, useSpot } from "../../lib/store";
 import { FieldRow, TextValue } from "../Fields";
@@ -23,7 +23,6 @@ interface Drag {
   move: (from: string, to?: string) => void;
 }
 
-/** Ticked = printed. What is typed prints in the box; blank ones are for a pen. */
 const Item = memo(function Item({ r, before, after, drag }: {
   r: CardRow;
   before?: string;
@@ -34,7 +33,7 @@ const Item = memo(function Item({ r, before, after, drag }: {
   const { held, over, hold, reach, move } = drag;
   const value = `/card/fields/${r.index}/value`;
   const spot = useSpot<HTMLDivElement>(value);
-  const fixed = r.key === "notes"; // always prints last
+  const fixed = r.key === "notes";
   return (
     <div
       ref={spot}
@@ -57,7 +56,6 @@ const Item = memo(function Item({ r, before, after, drag }: {
         draggable={!fixed}
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = "move";
-          // Not plain text, or it could be dropped into a text box.
           e.dataTransfer.setData("application/x-sps-field", r.key);
           hold(r.key);
         }}
@@ -100,7 +98,6 @@ const Item = memo(function Item({ r, before, after, drag }: {
   );
 });
 
-/** Rows that can be dragged, or moved with Alt and the arrow keys. */
 function Items({ rows }: { rows: CardRow[] }) {
   const { act } = useActions();
   const [held, hold] = useState<string | null>(null);

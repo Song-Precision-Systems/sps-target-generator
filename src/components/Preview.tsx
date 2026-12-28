@@ -20,17 +20,13 @@ import { clampZoom, useZoom } from "../lib/zoom";
 import { IconButton } from "./Controls";
 
 const RULER = 18;
-/** Kept free around the sheet and its rulers. */
 const EDGE = 28;
 const PER_INCH = { in: 1, cm: 2.54, mm: 25.4 };
 
-/** Ruler ticks in the chosen unit, thinned out so labels never collide. `size`
-    is the sheet's in whole pixels, and every tick is on one. */
 const Ruler = memo(function Ruler({ length, size, unit, from, to, down }: {
   length: number;
   size: number;
   unit: LengthUnit;
-  /** Both edges of the grid, in inches. */
   from: number;
   to: number;
   down?: boolean;
@@ -54,7 +50,6 @@ const Ruler = memo(function Ruler({ length, size, unit, from, to, down }: {
     }
     return { path, labels };
   }, [length, size, scale, unit, down]);
-  // Measured from the nearer edge, so even margins get even marks.
   const near = Math.round(from * scale);
   const far = size - Math.round((length - to) * scale);
   return (
@@ -91,9 +86,6 @@ const Ruler = memo(function Ruler({ length, size, unit, from, to, down }: {
   );
 });
 
-/** Lines thinner than a screen pixel can vanish, so on screen they are drawn a
-    pixel wide and fainter instead. The logo has its own scale and is left
-    alone. Exports and prints are not touched. */
 function forScreen(svg: string, scale: number) {
   const line = /<g transform="[^"]*scale\([\s\S]*?<\/g>|stroke-width="([\d.]+)"/g;
   return svg.replace(line, (all, width) => {
@@ -105,19 +97,13 @@ function forScreen(svg: string, scale: number) {
   });
 }
 
-/** One page as an image. A new drawing fades in over the old one. `step` is
-    about how many screen pixels there are for each unit of the drawing.
-    While one is still being painted only the latest waits, so quick changes
-    never pile up. */
 const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: string; step: number }) {
-  // The drawing on show, then the one it covers.
   const [urls, setUrls] = useState<string[]>([]);
   const live = useRef(new Set<string>());
   const drawing = useMemo(() => forScreen(svg, step), [svg, step]);
   const drawn = useRef("");
   const painting = useRef(false);
   const waiting = useRef<string | null>(null);
-  // Let go of drawings that are no longer on show.
   useEffect(() => {
     live.current.forEach((url) => {
       if (urls.includes(url)) return;
@@ -131,7 +117,6 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
     live.current.add(url);
     setUrls(([old]) => (old && live.current.has(old) ? [url, old] : [url]));
   }, []);
-  /** The frame after the next one starts once this drawing is on screen. */
   const painted = () =>
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -143,8 +128,6 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
     );
   useEffect(() => {
     let latest = true;
-    // Finding the zoom that fits can take a few tries before anything is
-    // painted; only the last one is drawn.
     queueMicrotask(() => {
       if (!latest || drawn.current === drawing) return;
       drawn.current = drawing;
@@ -166,7 +149,6 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
     };
   }, []);
 
-  /** Once the new drawing covers the old one, drop that. */
   const settle = (url: string) =>
     setTimeout(() => setUrls((now) => (now.length > 1 && now[0] === url ? [url] : now)), 150);
 
@@ -189,7 +171,6 @@ const Sheet = memo(function Sheet({ svg, label, step }: { svg: string; label: st
     .reverse();
 });
 
-/** "1:1", drawn like the other icons. */
 const ActualSize = createLucideIcon("actual-size", [
   ["path", { d: "m4 9 3-3v12", key: "a" }],
   ["path", { d: "m16 9 3-3v12", key: "b" }],
@@ -198,12 +179,10 @@ const ActualSize = createLucideIcon("actual-size", [
 ]);
 const SIZES = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 
-/** Undo on the left, zoom in the middle, sheets on the right. */
 function Toolbar() {
   const { view, act } = useApp();
   const zoom = useZoom();
   const { rulers } = view.app;
-  /** After a choice the keys go to the sheet, not back to the list. */
   const chosen = useRef(false);
   const choose = (go: () => void) => () => {
     chosen.current = true;
@@ -265,7 +244,6 @@ function Toolbar() {
   );
 }
 
-/** Which sheet of several is on show. */
 const Pages = memo(function Pages() {
   const { view, act } = useApp();
   if (view.pages < 2) return null;
@@ -283,7 +261,6 @@ const Pages = memo(function Pages() {
   );
 });
 
-/** A frame around the target the panel is about. Only on screen. */
 const Picked = memo(function Picked({ box, w, h }: { box: View["covers"][number]; w: number; h: number }) {
   if (!box) return null;
   const [x0, y0, x1, y1] = box;
@@ -304,11 +281,8 @@ interface Hit {
   label: string;
   box: Box;
 }
-/** This near something thin still counts, in pixels. */
 const NEAR = 5;
 
-/** What is under a point of the sheet: the smallest thing there. Lines come
-    after shapes, then the grid behind them, then the paper. */
 function hitAt(view: View, x: number, y: number, scale: number): Hit | null {
   const [w, h] = view.paper_size;
   if (x < 0 || y < 0 || x > w || y > h) return null;
@@ -331,7 +305,6 @@ function hitAt(view: View, x: number, y: number, scale: number): Hit | null {
   return best;
 }
 
-/** The target under a point of the sheet, by its number. */
 function targetAt(view: View, x: number, y: number): number | null {
   let best: number | null = null;
   let least = Infinity;
@@ -343,8 +316,6 @@ function targetAt(view: View, x: number, y: number): number | null {
   return best;
 }
 
-/** A frame and a name for what a click would open. Drawn again on its own, as
-    the pointer moves often. */
 function Hover({ report, scale }: { report: RefObject<(h: Hit | null) => void>; scale: number }) {
   const { view } = useApp();
   const [hit, setHit] = useState<Hit | null>(null);
@@ -352,9 +323,7 @@ function Hover({ report, scale }: { report: RefObject<(h: Hit | null) => void>; 
     report.current = (h) =>
       setHit((now) => (now && h && now.id === h.id && now.box === h.box ? now : h));
   }, [report]);
-  // It may have moved.
   useEffect(() => setHit(null), [view.svg]);
-  // These are behind everything else: a frame would nearly always be on.
   if (!hit || hit.id === "/paper/size" || hit.id === "/grid/square") return null;
   const [x0, y0, x1, y1] = hit.box.map((v) => v * scale) as Box;
   return (
@@ -374,18 +343,13 @@ function Hover({ report, scale }: { report: RefObject<(h: Hit | null) => void>; 
   );
 }
 
-/** A part of the info bar that opens its setting. */
 const Info = (props: React.ComponentProps<typeof Button>) => (
   <Button variant="ghost" size="xs" className="text-xs font-normal tabular-nums" {...props} />
 );
 
-/** What matters before printing: the paper on the left, the scale on the centre
-    line, the distance on the right. The scale gives way when something doesn't
-    fit. */
 const InfoBar = memo(function InfoBar() {
   const { view, goTo } = useApp();
   const paper = view.paper.find((f) => f.id === "/paper/size");
-  // "Letter 8.5 x 11 in" without its size, which can be turned or typed.
   const label = paper?.options.find(([value]) => value === paper.value)?.[1] ?? "";
   const name = label.replace(/ [\d.]+ \u00d7.*/, "");
   const size = view.paper_size.map((v) => +(v * PER_INCH[view.length_unit]).toFixed(2));
@@ -413,7 +377,6 @@ const InfoBar = memo(function InfoBar() {
   );
 });
 
-/** Real pixels per inch of the screen the window is on. */
 function useScreenPpi() {
   const [ppi, setPpi] = useState(96);
   useEffect(() => {
@@ -435,7 +398,6 @@ function useScreenPpi() {
   return ppi;
 }
 
-/** Real pixels for each CSS pixel, which another screen may change. */
 function useDensity() {
   const [density, setDensity] = useState(devicePixelRatio);
   useEffect(() => {
@@ -448,12 +410,8 @@ function useDensity() {
   return density;
 }
 
-/** `scale`, but only once it has stopped changing. Until then the drawing that
-    is there is stretched, which costs next to nothing. Drawing it again for
-    every frame of a zoom keeps the graphics card busy. */
 function useCalm(scale: number) {
   const [calm, setCalm] = useState(scale);
-  /** The first ones, while the window opens, are used right away. */
   const open = useRef(false);
   useEffect(() => {
     const timer = setTimeout(() => (open.current = true), 500);
@@ -461,7 +419,6 @@ function useCalm(scale: number) {
   }, []);
   useLayoutEffect(() => {
     if (calm === scale) return;
-    // Too far from what is there, it would look blurred or waste memory.
     if (!open.current || Math.abs(Math.log2(scale / calm)) > 1) return setCalm(scale);
     const timer = setTimeout(() => setCalm(scale), 120);
     return () => clearTimeout(timer);
@@ -471,7 +428,6 @@ function useCalm(scale: number) {
 
 export function Preview() {
   const { view, act, goTo, left: section, right: tool, narrow } = useApp();
-  /** A panel lies over the sheet: a press only closes it. */
   const covered = narrow && !!(section || tool);
   const zoom = useZoom();
   const ppi = useScreenPpi();
@@ -479,22 +435,17 @@ export function Preview() {
   const point = useRef<(h: Hit | null) => void>(() => {});
   const [space, setSpace] = useState(false);
   const [held, setHeld] = useState(false);
-  /** The canvas inside its scroll bars. */
   const [room, setRoom] = useState([0, 0] as [number, number]);
   const area = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const [w, h] = view.paper_size;
   const [left, top, right, bottom] = view.grid_box;
-  /** Room for the rulers, if they are on. */
   const ruler = view.app.rulers ? RULER : 0;
   const scale = ppi * zoom.value;
   const calm = useCalm(scale);
-  // Redrawn in steps, not for every small change.
   const step = 2 ** (Math.floor(Math.log2((calm * density) / 1000) * 4) / 4);
-  // Whole, even pixels: the sheet's edges and its middle are sharp.
   const pixels = (v: number, scale: number) => Math.max(2, Math.round((v * scale) / 2) * 2);
   const [pw, ph] = [pixels(w, scale), pixels(h, scale)];
-  /** As large as the sheet was last drawn. */
   const [cw, ch] = [pixels(w, calm), pixels(h, calm)];
   const [x, y] = [
     Math.max(EDGE + ruler, Math.floor((room[0] - pw + ruler) / 2)),
@@ -505,22 +456,18 @@ export function Preview() {
     const el = area.current;
     if (!el) return 1;
     const free = 2 * EDGE + ruler;
-    // Measured without scroll bars, which a fitted sheet doesn't have.
     return clampZoom(
       Math.min((el.offsetWidth - free) / (w * ppi), (el.offsetHeight - free) / (h * ppi)),
     );
   }, [w, h, ppi, ruler]);
 
-  /** Until the user zooms, the whole sheet stays in view. */
   const fitted = useRef(true);
   const now = useRef(zoom.value);
-  /** Where a running zoom ends, so quick clicks add up. */
   const goal = useRef(zoom.value);
   const stop = useRef(() => {});
   const keep = useRef<{ x: number; y: number; fx: number; fy: number } | null>(null);
   const { set, bind } = zoom;
 
-  /** Zoom while keeping one point of the sheet still on screen. */
   const place = useCallback(
     (v: number, atX?: number, atY?: number) => {
       const a = area.current?.getBoundingClientRect();
@@ -599,12 +546,10 @@ export function Preview() {
       fitted.current = false;
       jump(clampZoom(now.current * Math.exp(-e.deltaY / 500)), e.clientX, e.clientY);
     };
-    // Otherwise the middle button also starts the browser's own scrolling.
     const press = (e: MouseEvent) => e.button === 1 && e.preventDefault();
     const down = (e: KeyboardEvent) => {
       if (e.code !== "Space") return;
       const on = document.activeElement;
-      // A button that was only clicked doesn't want the key.
       const clicked = on instanceof HTMLButtonElement && !on.matches(":focus-visible");
       if (on !== document.body && !el.contains(on) && !clicked) return;
       e.preventDefault();
@@ -614,7 +559,6 @@ export function Preview() {
     const away = () => setSpace(false);
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("mousedown", press);
-    // Before a button that has the focus gets it.
     addEventListener("keydown", down, true);
     addEventListener("keyup", up);
     addEventListener("blur", away);
@@ -627,7 +571,6 @@ export function Preview() {
     };
   }, [jump]);
 
-  /** The target the menu is for. It keeps its frame while the menu is open. */
   const [chosen, setChosen] = useState(0);
   const menu = useRef(false);
   const onMenu = (e: React.MouseEvent) => {
@@ -642,9 +585,7 @@ export function Preview() {
   const change = (what: Changes["change_target"]["act"]) => () =>
     act("change_target", { target: chosen, act: what });
 
-  /** Where the button went down, while it could still be a click. */
   const press = useRef<[number, number] | null>(null);
-  /** Open the setting for what is under the pointer. */
   const pick = (e: React.PointerEvent) => {
     const p = paper.current?.getBoundingClientRect();
     const hit = p && hitAt(view, ((e.clientX - p.x) / pw) * w, ((e.clientY - p.y) / ph) * h, pw / w);

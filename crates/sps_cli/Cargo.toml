@@ -13,5 +13,5 @@ name = "sps-cli"
 path = "src/main.rs"
 
 [dependencies]
-sps_core.workspace = true
-sps_export.workspace = true
+core_engine.workspace = true
+export_engine.workspace = true

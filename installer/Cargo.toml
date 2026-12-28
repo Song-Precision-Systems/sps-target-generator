@@ -1,8 +1,7 @@
 [package]
 name = "sps_installer"
 description = "Downloads and runs the newest SPS Target Generator setup"
-# Its own number. It fetches whatever is newest, so it only changes if this does,
-# or if the update key or the repository's address does. Raising it publishes it.
+# Raising this publishes the installer.
 version = "1.0.0"
 edition.workspace = true
 authors.workspace = true
@@ -13,7 +12,6 @@ publish.workspace = true
 [[bin]]
 name = "SPS-Target-Generator-Setup"
 path = "src/main.rs"
-# Everything worth testing is in the library.
 test = false
 
 [build-dependencies]

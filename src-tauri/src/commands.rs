@@ -1,13 +1,11 @@
-//! What the window can ask for. Each command is a thin call into the core.
-
 use crate::platform::{Host, Platform, Printed};
 use crate::session::{field_id, today, Act, Session, Step, View};
 use crate::store;
+use core_engine::fields;
+use core_engine::model::{Config, Format};
+use core_engine::scene::Scene;
+use core_engine::sheet::{self, Shown};
 use serde::Serialize;
-use sps_core::fields;
-use sps_core::model::{Config, Format};
-use sps_core::scene::Scene;
-use sps_core::sheet::{self, Shown};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -47,7 +45,6 @@ pub fn ready(app: AppHandle) {
     reveal(&app);
 }
 
-/// `visit` marks one stay in a text box, which undoes as one step.
 #[tauri::command]
 pub fn edit(s: Shared, id: String, value: String, visit: Option<u32>) -> Reply<View> {
     let step = visit.map_or(Step::Alone, Step::Typing);
@@ -68,7 +65,6 @@ pub fn nudge(s: Shared, id: String, steps: i64) -> Reply<View> {
     then(&s, |s| s.change(step, |c| fields::nudge(c, &id, steps)))
 }
 
-/// Move a slider to step `to`. `visit` is one drag, which undoes as one step.
 #[tauri::command]
 pub fn slide(s: Shared, id: String, to: i64, visit: u32) -> Reply<View> {
     then(&s, |s| {
@@ -89,7 +85,6 @@ pub fn convert(s: Shared, text: String) -> Reply<View> {
     then(&s, |s| s.convert(&text))
 }
 
-/// Squares that fill the width of the grid `across` times.
 #[tauri::command]
 pub fn fit_grid(s: Shared, across: i64) -> Reply<View> {
     then(&s, |s| {
@@ -179,25 +174,21 @@ pub fn app_setting(s: Shared, key: String, value: String) -> Reply<View> {
     then(&s, |s| s.set_app(&key, &value))
 }
 
-/// The files an export makes: one, or one per page for PNG and SVG.
 fn render(cfg: &Config, pages: &[Scene]) -> Reply<Vec<Vec<u8>>> {
     match cfg.export.format {
-        Format::Pdf => Ok(vec![sps_export::pdf(pages, cfg.export.copies as usize)?]),
-        Format::Png => sps_export::pngs(pages, cfg.export.dpi as u32),
+        Format::Pdf => Ok(vec![export_engine::pdf(pages, cfg.export.copies as usize)?]),
+        Format::Png => export_engine::pngs(pages, cfg.export.dpi as u32),
         Format::Svg => Ok(pages
             .iter()
-            .map(|p| sps_export::svg(p).into_bytes())
+            .map(|p| export_engine::svg(p).into_bytes())
             .collect()),
     }
 }
 
-/// Where each file goes: the picked name with the format's ending, then
-/// `name_2`, `name_3` and so on.
 fn file_paths(picked: &Path, ext: &str, count: usize) -> Vec<PathBuf> {
     let right = picked
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(ext));
-    // "v1.2" has no ending of ours, so the whole name is kept.
     let base = match right {
         true => picked.with_extension(""),
         false => picked.to_path_buf(),
@@ -217,7 +208,6 @@ fn numbered(base: &Path, n: &str, ext: &str) -> PathBuf {
     name.into()
 }
 
-/// Exports and prints under way. The window waits for them before it closes.
 #[derive(Default)]
 pub struct Jobs {
     running: AtomicUsize,
@@ -229,7 +219,6 @@ impl Jobs {
     }
 }
 
-/// Run a job away from the window's thread, so nothing freezes.
 async fn job<T: Send + 'static>(
     app: &AppHandle,
     work: impl FnOnce() -> Reply<T> + Send + 'static,
@@ -241,10 +230,8 @@ async fn job<T: Send + 'static>(
     done.unwrap_or_else(|_| Err("That stopped unexpectedly".into()))
 }
 
-/// The open target, or the calibration sheet from the Help menu.
 fn sheets(app: &AppHandle, calibration: bool) -> (Config, Vec<Scene>, String) {
     let s = app.state::<Mutex<Session>>();
-    // The window can go on changing things while the pages are made.
     let (cfg, name) = {
         let s = open(&s);
         let shown = match calibration {
@@ -267,7 +254,6 @@ pub struct Saved {
     files: usize,
 }
 
-/// Ask where to save, then write the sheet. None = the user cancelled.
 #[tauri::command]
 pub async fn export(
     app: AppHandle,
@@ -294,7 +280,6 @@ fn save_sheets(app: &AppHandle, window: &WebviewWindow, calibration: bool) -> Re
     let picked = picked.into_path().map_err(|e| e.to_string())?;
     let files = render(&cfg, &pages)?;
     let paths = file_paths(&picked, &ext, files.len());
-    // The save box only asks about the exact name it was given.
     let there: Vec<String> = paths
         .iter()
         .filter(|p| **p != picked && p.exists())
@@ -326,7 +311,6 @@ fn save_sheets(app: &AppHandle, window: &WebviewWindow, calibration: bool) -> Re
     }
     let path = paths[0].display().to_string();
     if cfg.export.open_after {
-        // The file is saved either way, so a missing viewer is not an error.
         let _ = app.opener().open_path(&path, None::<&str>);
     }
     Ok(Some(Saved {
@@ -335,10 +319,8 @@ fn save_sheets(app: &AppHandle, window: &WebviewWindow, calibration: bool) -> Re
     }))
 }
 
-/// The only address the window can open.
 const WEBSITE: &str = "https://songprecisionsystems.com";
 
-/// The company site, in the default browser.
 #[tauri::command]
 pub fn open_website(app: AppHandle) -> Reply<()> {
     app.opener()
@@ -346,7 +328,6 @@ pub fn open_website(app: AppHandle) -> Reply<()> {
         .map_err(|_| "The website could not be opened".into())
 }
 
-/// The system print dialog, always at 100%.
 #[tauri::command]
 pub async fn print(app: AppHandle, window: WebviewWindow, calibration: bool) -> Reply<Printed> {
     let handle = app.clone();
@@ -357,13 +338,11 @@ pub async fn print(app: AppHandle, window: WebviewWindow, calibration: bool) -> 
     .await
 }
 
-/// Real pixels per inch of the screen in CSS pixels, for "Actual size".
 #[tauri::command]
 pub fn screen_ppi(window: WebviewWindow) -> f64 {
     Host::screen_ppi(&window).unwrap_or(96.0)
 }
 
-/// Tell the platform where the maximize button is, in CSS pixels.
 #[tauri::command]
 pub fn place_maximize(window: WebviewWindow, x: f64, y: f64, w: f64, h: f64) {
     let k = window.scale_factor().unwrap_or(1.0);

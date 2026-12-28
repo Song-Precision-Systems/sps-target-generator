@@ -7,7 +7,6 @@ import { Section } from "../Controls";
 export function ExportPane() {
   const { view, exportSheet, print, busy, format } = useApp();
   const choice = view.export.find((f) => f.id === "/export/format");
-  // Crop marks are with the paper.
   const rest = view.export.filter((f) => f !== choice && f.id.startsWith("/export/"));
   return (
     <>

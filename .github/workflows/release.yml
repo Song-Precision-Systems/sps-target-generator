@@ -1,13 +1,6 @@
 name: Release
 
-# Raising the version in Cargo.toml publishes it. 1.2.0 is stable, 1.2.0-1 is a
-# beta. (The Windows MSI format only allows a number after the dash.) A push with
-# the version that is already out does nothing.
-#
-# There are always the same two releases:
-#   installer  The universal installer, for people to download. It is the latest
-#              release, so its latest.json is the one the app updates from.
-#   beta       The files of each version, and the manifest for the beta channel.
+# Raising the version in Cargo.toml publishes it. 1.2.0 is stable, 1.2.0-1 is a beta.
 on:
   push:
     branches: [main]
@@ -48,7 +41,6 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' installer/Cargo.toml | head -1)
           test -n "$version"
-          # Its page shows no version. It is kept in a hidden comment.
           out=$(gh release view installer --json body --jq .body 2> /dev/null || true)
           case "$out" in *"<!-- $version -->"*) version= ;; esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -72,7 +64,6 @@ jobs:
         run: |
           test -s src-tauri/updater.pub || { echo "src-tauri/updater.pub is empty, make a key with npm run tauri signer generate"; exit 1; }
           test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "The TAURI_SIGNING_PRIVATE_KEY secret is missing"; exit 1; }
-          # The bundler checks its signatures against the same public key.
           node -e '
             const fs = require("fs"), file = "src-tauri/release.json";
             const pubkey = fs.readFileSync("src-tauri/updater.pub", "utf8").trim();
@@ -93,14 +84,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.version.outputs.version }}
-  # The universal installer has one fixed address, and is only built again when
-  # its own version is raised. After the app, so it can try the newest release.
   installer:
     needs: [version, windows]
     if: ${{ !cancelled() && needs.version.outputs.installer != '' && needs.windows.result != 'failure' }}
     runs-on: windows-latest
     env:
-      # Nothing to install first: the C runtime is built in.
       RUSTFLAGS: -C target-feature=+crt-static
       FILE: target/release/SPS-Target-Generator-Setup.exe
     steps:
@@ -120,6 +108,4 @@ jobs:
           gh release view installer > /dev/null 2>&1 ||
             gh release create installer --latest=false --target "$GITHUB_SHA" --title "Universal Installer" --notes "$notes"
           gh release upload installer "$FILE" --clobber
-          # Marked last, so a failed upload is tried again. GitHub refuses the edit
-          # if the release points at a commit with older workflows than main.
           gh release edit installer --title "Universal Installer" --notes "$notes <!-- $VERSION -->" --target "$GITHUB_SHA"

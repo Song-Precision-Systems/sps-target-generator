@@ -22,13 +22,11 @@ interface Action {
   name: string;
   keys?: string;
   off?: boolean;
-  /** Its keys work without leaving the text box one is in. */
   stay?: boolean;
   go: () => void;
 }
 type MenuEntry = Action | "-";
 
-/** Every command, once: the menus, the search box and the shortcuts share it. */
 function useMenus(): [string, MenuEntry[]][] {
   const {
     view, act, edit, open, left, right, togglePanels, busy, exportSheet, print, checkUpdate,
@@ -112,14 +110,12 @@ function useMenus(): [string, MenuEntry[]][] {
       ],
     ],
   ];
-  // Only made again when something in it is different.
   return useMemo(make, [
     act, edit, open, panels, togglePanels, busy, exportSheet, print, checkUpdate, zoom, can_undo,
     can_redo, built_in, presets, rulers, swap_bars,
   ]);
 }
 
-/** Keys the browser would use for itself: find, reload, caret browsing. */
 const BROWSER_KEYS = ["F3", "F5", "F7"];
 
 function useShortcuts(menus: [string, MenuEntry[]][], setSearch: (open: boolean) => void) {
@@ -135,15 +131,12 @@ function useShortcuts(menus: [string, MenuEntry[]][], setSearch: (open: boolean)
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key === "+" ? "=" : e.key.toLowerCase();
       const input = e.target instanceof HTMLInputElement ? e.target : null;
-      // Half-typed text has its own undo.
       if (input && input.dataset.setting !== "settled" && "zy".includes(key)) return;
       const keys = key === "z" && e.shiftKey ? "Ctrl+Y" : `Ctrl+${key.toUpperCase()}`;
       const action = latest.current.menus
         .flatMap(([, entries]) => entries)
         .find((a) => a !== "-" && a.keys === keys);
-      // The browser's own reload, find and so on have no place here.
       if (action || "kfgjoruw".includes(key) || (key === "a" && !input)) e.preventDefault();
-      // An open menu or list has the keyboard until it closes.
       const lists = "[data-radix-popper-content-wrapper]:not(:has([data-slot=tooltip-content]))";
       if (document.querySelector(`${lists}, [data-slot=select-content]`)) return;
       if (key === "k") return latest.current.setSearch(true);
@@ -157,7 +150,6 @@ function useShortcuts(menus: [string, MenuEntry[]][], setSearch: (open: boolean)
   }, []);
 }
 
-/** Everything that can be found. Only made while the search box is open. */
 function SearchList({ menus, close }: { menus: [string, MenuEntry[]][]; close: () => void }) {
   const { view, edit, open, goTo } = useApp();
   const pick = (go: () => void) => () => {
@@ -223,7 +215,6 @@ function Search({ menus, open, setOpen }: {
   open: boolean;
   setOpen: (o: boolean) => void;
 }) {
-  /** What had the keyboard before. */
   const from = useRef<Element | null>(null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -241,7 +232,6 @@ function Search({ menus, open, setOpen }: {
       <DialogContent
         showCloseButton={false}
         onOpenAutoFocus={() => (from.current = document.activeElement)}
-        // A command that moved the focus keeps it.
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           const moved = document.activeElement !== document.body;
@@ -257,8 +247,6 @@ function Search({ menus, open, setOpen }: {
   );
 }
 
-/** Runs a callback with the element's box now, when it moves, and when the
-    window goes to a screen with another scale. */
 function useBox(ref: React.RefObject<HTMLElement | null>, f: (r: DOMRect) => void) {
   const call = useRef(f);
   call.current = f;
@@ -333,7 +321,6 @@ const Menus = memo(function Menus({ menus }: { menus: [string, MenuEntry[]][] })
           </MenubarTrigger>
           <MenubarContent
             className="max-h-(--radix-menubar-content-available-height) min-w-52 overflow-y-auto"
-            // A command that moved the focus keeps it.
             onCloseAutoFocus={(e) =>
               document.activeElement instanceof HTMLInputElement && e.preventDefault()
             }
@@ -357,8 +344,6 @@ const Menus = memo(function Menus({ menus }: { menus: [string, MenuEntry[]][] })
 
 const drag = { "data-tauri-drag-region": true };
 
-/** The window's own frame: menus on the left, search on the centre line, what
-    comes out of it all and the window buttons on the right. */
 export function TitleBar() {
   const { exportSheet, print, busy, format } = useApp();
   const [search, setSearch] = useState(false);

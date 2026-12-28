@@ -12,7 +12,6 @@ export function SettingsPane() {
   const id = useId();
   const rulers = useId();
   const swap = useId();
-  // Null until it is asked once: then the keyboard comes back to the button.
   const [asking, setAsking] = useState<boolean | null>(null);
   const reset = async () => {
     setAsking(false);

@@ -47,7 +47,7 @@
     "icon": ["icons/32x32.png", "icons/icon.icns", "icons/icon.ico"],
     "resources": {
       "../LICENSE": "License.txt",
-      "../crates/sps_core/assets/fonts/OFL.txt": "Font Licenses.txt"
+      "../crates/core_engine/assets/fonts/OFL.txt": "Font Licenses.txt"
     },
     "windows": {
       "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico" }

@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/sps_core", "crates/sps_export", "crates/sps_cli", "src-tauri", "installer"]
-default-members = ["crates/sps_core", "crates/sps_export", "crates/sps_cli"]
+members = ["crates/core_engine", "crates/export_engine", "crates/accuracy_engine", "crates/sps_cli", "src-tauri", "installer"]
+default-members = ["crates/core_engine", "crates/export_engine", "crates/accuracy_engine", "crates/sps_cli"]
 
 [workspace.package]
-version = "1.8.1"
+version = "1.8.2"
 edition = "2021"
 authors = ["Song Precision Systems"]
 license = "GPL-3.0-or-later"
@@ -12,12 +12,11 @@ repository = "https://github.com/Song-Precision-Systems/sps-target-generator"
 publish = false
 
 [workspace.dependencies]
-sps_core = { path = "crates/sps_core" }
-sps_export = { path = "crates/sps_export" }
+core_engine = { path = "crates/core_engine" }
+export_engine = { path = "crates/export_engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# The renderer is hot even in debug builds; keep dependencies optimised.
 [profile.dev.package."*"]
 opt-level = 2
 

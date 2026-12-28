@@ -1,9 +1,3 @@
-//! Finds, downloads and checks the newest setup.
-//!
-//! Nothing here names a version, so one copy of this program stays good for
-//! every release: GitHub's "latest" address always has the newest manifest, the
-//! same one the app updates from. A setup is only used if it is signed with the
-//! app's own update key, for the very version the manifest says.
 #![cfg(windows)]
 
 mod http;
@@ -19,33 +13,25 @@ use std::process::Command;
 pub const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 const KEY: &str = include_str!("../../src-tauri/updater.pub");
 
-/// Far more than either could need.
 const MOST_MANIFEST: u64 = 1 << 20;
 const MOST_SETUP: u64 = 200 << 20;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
-    /// No answer: no internet, or GitHub is down.
     Offline,
-    /// An answer other than the file, with the number GitHub gave.
     Refused(u32),
-    /// Not the file that was signed. It is never kept or run.
     Unsafe,
-    /// It could not be saved or started.
     Blocked(String),
     Cancelled,
 }
 
-/// What is happening. Give back false to stop.
 pub enum Step<'a> {
     Found(&'a str),
     Got(u64, Option<u64>),
 }
 
-/// Where to look and what to trust.
 pub struct Source<'a> {
     pub manifest: &'a str,
-    /// Setups from anywhere else are refused.
     pub files: &'a str,
     pub key: &'a str,
 }
@@ -84,8 +70,6 @@ fn read(manifest: &[u8], source: &Source) -> Option<Release> {
     (ours && !r.version.is_empty() && r.version.chars().all(plain)).then_some(r)
 }
 
-/// Whether `setup` is what was signed, for this version. An older setup is
-/// signed as well, so the version, which the signature covers, has to match.
 fn is_signed(setup: &[u8], release: &Release, key: &str) -> bool {
     let text = |s: &str| String::from_utf8(STANDARD.decode(s.trim()).ok()?).ok();
     let check = || {
@@ -99,7 +83,6 @@ fn is_signed(setup: &[u8], release: &Release, key: &str) -> bool {
     check().is_some()
 }
 
-/// The newest setup, downloaded and checked.
 pub fn download(source: &Source, step: &mut dyn FnMut(Step) -> bool) -> Result<Vec<u8>, Problem> {
     let manifest = http::get(source.manifest, MOST_MANIFEST, &mut |_, _| {
         step(Step::Got(0, None))
@@ -117,7 +100,6 @@ pub fn download(source: &Source, step: &mut dyn FnMut(Step) -> bool) -> Result<V
     }
 }
 
-/// Removes its folder when done with it.
 struct Folder(PathBuf);
 
 impl Drop for Folder {
@@ -126,8 +108,6 @@ impl Drop for Folder {
     }
 }
 
-/// Saves `setup`, runs it with `args`, and cleans up when it closes. Gives back
-/// its exit code.
 pub fn run(setup: &[u8], args: &[&str]) -> Result<i32, Problem> {
     let blocked = |e: std::io::Error| Problem::Blocked(e.to_string());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
@@ -136,7 +116,6 @@ pub fn run(setup: &[u8], args: &[&str]) -> Result<i32, Problem> {
         std::process::id(),
         now.map_or(0, |t| t.as_nanos())
     );
-    // A new folder, so nothing that was already there can be loaded by it.
     let folder = std::env::temp_dir().join(name);
     fs::create_dir(&folder).map_err(blocked)?;
     let folder = Folder(folder);

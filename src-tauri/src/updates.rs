@@ -1,6 +1,3 @@
-//! Updates from GitHub Releases. Nothing installs without a click, and every
-//! download is checked against the public key built into the app.
-
 use crate::session::Session;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -11,7 +8,6 @@ use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-/// Empty until a signing key exists; the app then says updates are not set up.
 const PUBLIC_KEY: &str = include_str!("../updater.pub");
 const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
@@ -21,17 +17,11 @@ pub struct Pending(Mutex<Option<Update>>);
 #[derive(Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum Status {
-    /// No signing key in this build.
     Unset,
     Latest,
-    Ready {
-        version: String,
-        notes: String,
-    },
+    Ready { version: String, notes: String },
 }
 
-/// Updates install without a window of their own; the app shows the progress.
-/// An MSI needs an administrator to agree, which a hidden install can't ask.
 pub fn allow_admin_prompt(
     plugins: &mut HashMap<String, serde_json::Value>,
     bundle: Option<BundleType>,
@@ -41,8 +31,6 @@ pub fn allow_admin_prompt(
     }
 }
 
-/// How much of a download is here, in whole percent. None if the full size is
-/// not known.
 fn percent(done: u64, all: Option<u64>) -> Option<u64> {
     let all = all.filter(|all| *all > 0)?;
     Some((done.saturating_mul(100) / all).min(100))
@@ -50,13 +38,11 @@ fn percent(done: u64, all: Option<u64>) -> Option<u64> {
 
 fn feed(channel: &str) -> String {
     match channel {
-        // A release tagged "beta" always holds the newest beta's manifest.
         "beta" => format!("{RELEASES}/download/beta/latest.json"),
         _ => format!("{RELEASES}/latest/download/latest.json"),
     }
 }
 
-/// The newer version the feed offers, if there is one.
 async fn look<R: Runtime>(
     app: &AppHandle<R>,
     key: &str,
@@ -68,7 +54,6 @@ async fn look<R: Runtime>(
         .pubkey(key)
         .endpoints(vec![url])
         .map_err(quiet)?
-        // A connection that goes silent ends, however slow a working one is.
         .configure_client(|client| {
             client
                 .connect_timeout(Duration::from_secs(15))
@@ -117,7 +102,6 @@ pub async fn install_update(
         done += size as u64;
         let now = percent(done, all);
         if let Some(now) = now.filter(|_| now != shown) {
-            // Only for show: the download goes on without it.
             let _ = progress.send(now);
         }
         shown = now;
@@ -126,7 +110,6 @@ pub async fn install_update(
         .download(more, || {})
         .await
         .map_err(|e| format!("Could not download the update: {e}"))?;
-    // Installing closes the app at once.
     if app.state::<crate::commands::Jobs>().busy() {
         return Err("Still exporting or printing. Update when that is done.".into());
     }
@@ -143,11 +126,9 @@ mod tests {
     use std::io::{Read, Write};
     use tauri::test::{mock_builder, mock_context, noop_assets};
 
-    /// Made with a key that signs nothing else, for "a newer version" as 99.0.0.
     const KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4MzE2NjZFODkwM0M5RTIKUldUaXlRT0pibVl4dUVhTmlqdmJDVjhFSDR0cjFIR0Q5UytScS85dTJjYzArMVJOakpXcVNpZysK";
     const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUaXlRT0pibVl4dUtTQ2FmbE83MVBjUlBjaEVyRjZ2S3hvVGR1UWlUb01rZkk4VHVPbXFOUEJCektvVDh5RUNrNU5qSE9mU01MZnpLQjBKRGQxODY3aTAyMWxlaDBSWndzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI4ODgyCWZpbGU6dXBkYXRlLmJpbgl2ZXJzaW9uOjk5LjAuMApOOGlQNWoyNldHdmNoMUhKcFpUa0NBVXZXVnNYR04zMEZ0YVBNcnRic1VUSUZRYnFGS3hFQkpTUUE5OGhLaEZxaXU5Y25iZGY2bktteTUxT2VDUDVDZz09Cg==";
 
-    /// A small local server that offers `version`. Gives back its address.
     fn serve(version: &str, body: &'static [u8]) -> String {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let at = format!("http://{}", server.local_addr().unwrap());
@@ -185,10 +166,8 @@ mod tests {
         at
     }
 
-    /// Check for a version and download it. None = nothing newer.
     fn update(version: &str, body: &'static [u8]) -> Result<Option<Vec<u8>>, String> {
         let at = serve(version, body);
-        // The app's own updater settings, so this tests those too.
         let conf = include_str!("../tauri.conf.json");
         let conf: serde_json::Value = serde_json::from_str(conf).unwrap();
         let mut context = mock_context(noop_assets());
@@ -210,15 +189,11 @@ mod tests {
     fn only_a_newer_signed_version_downloads() {
         let good = b"a newer version";
         assert_eq!(update("99.0.0", good), Ok(Some(good.to_vec())));
-        // Not newer.
         assert_eq!(update("0.0.0", good), Ok(None));
-        // A changed file, and an old build offered as a newer one.
         assert!(update("99.0.0", b"a forged version").is_err());
         assert!(update("99.1.0", good).is_err());
     }
 
-    /// Nothing but the app's own progress bar shows, except where Windows has to
-    /// ask an administrator.
     #[test]
     fn updates_install_without_a_window() {
         let conf = include_str!("../tauri.conf.json");

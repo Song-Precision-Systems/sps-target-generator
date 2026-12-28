@@ -26,7 +26,6 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        // The key and address are given at each check; see updates.rs.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Mutex::new(Session::load()))
         .manage(updates::Pending::default())
@@ -81,7 +80,6 @@ fn main() {
             window::restore(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                // If the page never reports ready, show the window anyway.
                 std::thread::sleep(Duration::from_secs(4));
                 commands::reveal(&handle);
                 loop {
@@ -101,8 +99,6 @@ fn main() {
     });
 }
 
-/// Save the settings if they changed. The window can go on using them while
-/// the disk is busy.
 fn save(app: &tauri::AppHandle) {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock();

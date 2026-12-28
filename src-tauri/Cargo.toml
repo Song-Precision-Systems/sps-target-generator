@@ -12,17 +12,14 @@ publish.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-sps_core.workspace = true
-sps_export.workspace = true
+core_engine.workspace = true
+export_engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# The defaults, less two the app has no use for: capabilities added while it
-# runs, and assets that must be unpacked at each start.
 tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6", "x11", "dbus"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
-# Without unpacking: the updates are plain installers.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 directories = "6"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

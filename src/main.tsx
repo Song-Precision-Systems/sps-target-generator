@@ -19,8 +19,6 @@ function Shell() {
     void document.fonts.ready.then(host.ready);
   }, []);
   useEffect(() => {
-    // Escape leaves a text box, then closes the tool that is open, or whatever
-    // lies over the sheet.
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (e.target instanceof HTMLInputElement) return e.target.blur();
@@ -39,7 +37,6 @@ function Shell() {
       removeEventListener("pointerdown", press);
     };
   }, [close, narrow]);
-  // Keys keep all of it as it was when the bars trade places.
   const parts = [
     <Rail key="left" side="left" />,
     <Panel key="left panel" side="left" />,
@@ -60,7 +57,6 @@ function Shell() {
 addEventListener("contextmenu", (e) => {
   if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
 });
-// A file dropped on the window would open in place of the app.
 for (const type of ["dragover", "drop"] as const) {
   addEventListener(type, (e) => {
     if (!e.dataTransfer?.types.includes("Files")) return;

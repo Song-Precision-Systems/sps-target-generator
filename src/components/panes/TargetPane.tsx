@@ -29,7 +29,6 @@ const Tile = memo(function Tile({ s }: { s: View["styles"][number] }) {
   const Icon = ICONS[s.key] ?? Crosshair;
   return (
     <Tip text={s.help}>
-      {/* Keeps the tooltip's own state off the tile. */}
       <span className="flex">
         <ToggleGroupItem
           value={s.key}
@@ -43,7 +42,6 @@ const Tile = memo(function Tile({ s }: { s: View["styles"][number] }) {
   );
 });
 
-/** Tiles in one row. */
 const ACROSS = 3;
 
 function Styles() {
@@ -61,12 +59,10 @@ function Styles() {
     <ToggleGroup
       ref={list}
       type="single"
-      // 3px between them, so that each is a whole 88px wide.
       spacing={0.75}
       aria-label="Target"
       value={view.style}
       onValueChange={(key) => key && void edit("/style", key)}
-      // Up and down go to the tile above or below.
       onKeyDownCapture={(e) => {
         const by = { ArrowUp: -ACROSS, ArrowDown: ACROSS }[e.key];
         if (!by || !list.current) return;
@@ -84,13 +80,11 @@ function Styles() {
   );
 }
 
-/** What the zeroing dot goes by, next to its switch. */
 const ZEROING = [
   "/options/sight/zero", "/distance", "/options/sight/scope_height", "/options/sight/zero_distance",
   "/options/sight/speed", "/options/sight/zero_dot",
 ];
 
-/** Which target, and how it looks. Where it goes is under Layout. */
 export function TargetPane() {
   const { view } = useApp();
   const all = view.options.filter((f) => !f.id.startsWith("/layout/") || TEXT_AND_INK.includes(f.id));

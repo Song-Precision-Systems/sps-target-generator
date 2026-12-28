@@ -1,20 +1,16 @@
 use super::*;
 use std::net::TcpListener;
 
-/// Made with a key that signs nothing else, for "a newer version" as 99.0.0.
 const TEST_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4MzE2NjZFODkwM0M5RTIKUldUaXlRT0pibVl4dUVhTmlqdmJDVjhFSDR0cjFIR0Q5UytScS85dTJjYzArMVJOakpXcVNpZysK";
 const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUaXlRT0pibVl4dUtTQ2FmbE83MVBjUlBjaEVyRjZ2S3hvVGR1UWlUb01rZkk4VHVPbXFOUEJCektvVDh5RUNrNU5qSE9mU01MZnpLQjBKRGQxODY3aTAyMWxlaDBSWndzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI4ODgyCWZpbGU6dXBkYXRlLmJpbgl2ZXJzaW9uOjk5LjAuMApOOGlQNWoyNldHdmNoMUhKcFpUa0NBVXZXVnNYR04zMEZ0YVBNcnRic1VUSUZRYnFGS3hFQkpTUUE5OGhLaEZxaXU5Y25iZGY2bktteTUxT2VDUDVDZz09Cg==";
 const GOOD: &[u8] = b"a newer version";
 
-/// What the stand-in for GitHub does.
 #[derive(Clone)]
 struct Fake {
     version: &'static str,
     body: &'static [u8],
-    /// Where the manifest says the setup is, if not next to it.
     elsewhere: Option<&'static str>,
     status: &'static str,
-    /// How many bytes it promises.
     size: usize,
 }
 
@@ -82,20 +78,16 @@ fn a_signed_setup_downloads() {
 #[test]
 fn anything_not_signed_for_that_version_is_refused() {
     let not_safe = Err(Problem::Unsafe);
-    // One letter changed, and nothing at all.
     let body = b"a never version";
     assert_eq!(try_with(Fake { body, ..FAKE }), not_safe);
     let (body, size): (&[u8], _) = (b"", 0);
     assert_eq!(try_with(Fake { body, size, ..FAKE }), not_safe);
-    // An old setup passed off as a newer one.
     let version = "99.1.0";
     assert_eq!(try_with(Fake { version, ..FAKE }), not_safe);
-    // A manifest that points somewhere else.
     for at in ["http://127.0.0.1:9/files/setup.exe", "file:///c:/x.exe", ""] {
         let elsewhere = Some(at);
         assert_eq!(try_with(Fake { elsewhere, ..FAKE }), not_safe, "{at}");
     }
-    // Signed, but not with the app's own key.
     let at = serve(FAKE);
     let source = Source {
         manifest: &format!("{at}/latest.json"),
@@ -110,10 +102,8 @@ fn connection_problems_are_told_apart() {
     let status = "503 Service Unavailable";
     let answer = try_with(Fake { status, ..FAKE });
     assert_eq!(answer, Err(Problem::Refused(503)));
-    // Cut off partway.
     let answer = try_with(Fake { size: 900, ..FAKE });
     assert_eq!(answer, Err(Problem::Offline));
-    // Nobody there: a port that was free a moment ago.
     let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
     let source = Source {
         manifest: &format!("http://{}/latest.json", free.unwrap()),
@@ -149,7 +139,6 @@ fn github_is_the_only_source() {
     assert!(!s.key.trim().is_empty());
 }
 
-/// A program is saved, run and cleaned up after.
 #[test]
 fn it_runs_and_leaves_nothing_behind() {
     let left = || {
@@ -170,7 +159,6 @@ fn it_runs_and_leaves_nothing_behind() {
     assert_eq!(left(), 0);
 }
 
-/// The newest real release, without running it.
 #[test]
 #[ignore = "needs the internet"]
 fn the_real_one_downloads() {

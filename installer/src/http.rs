@@ -1,6 +1,3 @@
-//! Downloads through Windows itself, so proxies and certificates work as they
-//! do in the rest of Windows.
-
 use crate::Problem;
 use std::ffi::c_void;
 use windows::core::{w, HSTRING, PCWSTR};
@@ -41,8 +38,6 @@ fn number(request: &Handle, what: u32) -> Option<u32> {
     .map(|()| n)
 }
 
-/// The file at `url`, of at most `most` bytes. `step` is told how much there is
-/// so far and in all, and gives back false to stop.
 pub fn get(
     url: &str,
     most: u64,
@@ -80,7 +75,6 @@ pub fn get(
                 false => WINHTTP_OPEN_REQUEST_FLAGS(0),
             },
         ))?;
-        // Always GitHub's own answer, never one kept from before.
         let fresh: Vec<u16> = "Cache-Control: no-cache\r\n".encode_utf16().collect();
         WinHttpSendRequest(request.0, Some(&fresh), None, 0, 0, 0).map_err(offline)?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(offline)?;
@@ -110,7 +104,6 @@ pub fn get(
                 return Err(Problem::Unsafe);
             }
         }
-        // Cut off partway is a connection problem, not a forged file.
         match all {
             Some(all) if out.len() as u64 != all => Err(Problem::Offline),
             _ => Ok(out),

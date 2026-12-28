@@ -1,8 +1,6 @@
-//! Renders sheets without the app, so the core can be checked on its own.
-
-use sps_core::model::{Config, Format, Orientation, PaperSize, Style, LARGEST};
-use sps_core::sheet;
-use sps_core::units::{parse_length, IN};
+use core_engine::model::{Config, Format, Orientation, PaperSize, Style, LARGEST};
+use core_engine::sheet;
+use core_engine::units::{parse_length, IN};
 use std::process::ExitCode;
 
 const HELP: &str = "\
@@ -27,7 +25,6 @@ fn help() -> String {
     HELP.replace("STYLES", &rows.join(&indent))
 }
 
-/// A style as typed: "tall-target".
 fn name(style: Style) -> String {
     style.key().replace('_', "-")
 }
@@ -128,7 +125,6 @@ fn run(args: Vec<String>) -> Result<String, String> {
     if !(0..=w.min(h) / 4).contains(&paper.margin) {
         return Err("--margin takes 0 to a quarter of the paper's short side".into());
     }
-    // "-o sheet.png" says enough.
     let named = out.as_ref().and_then(|o| {
         let ending = std::path::Path::new(o).extension()?.to_str()?;
         pick(Format::ALL, Format::key, ending)
@@ -146,12 +142,11 @@ fn run(args: Vec<String>) -> Result<String, String> {
     } else {
         sheet::calibration(&cfg).pages
     };
-    // A style's starting settings make one page.
     let first = pages.first().ok_or("There is nothing to draw")?;
     let bytes = match format {
-        Format::Pdf => sps_export::pdf(&pages, copies)?,
-        Format::Png => sps_export::png(first, dpi)?,
-        Format::Svg => sps_export::svg(first).into_bytes(),
+        Format::Pdf => export_engine::pdf(&pages, copies)?,
+        Format::Png => export_engine::png(first, dpi)?,
+        Format::Svg => export_engine::svg(first).into_bytes(),
     };
     let out = out.unwrap_or_else(|| {
         let title = match style {

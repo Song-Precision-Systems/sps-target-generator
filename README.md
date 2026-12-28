@@ -95,8 +95,9 @@ cargo run -p sps_cli -- help
 
 | Folder | Contents |
 | --- | --- |
-| `crates/sps_core` | Units, settings, layout and every target |
-| `crates/sps_export` | PDF, PNG and SVG files, and the tests that measure them |
+| `crates/core_engine` | Units, settings, layout and every target |
+| `crates/export_engine` | PDF, PNG and SVG files, and what a printer gets |
+| `crates/accuracy_engine` | The tests that measure every sheet and file before a release |
 | `crates/sps_cli` | The command line tool |
 | `src` | The interface, in React and TypeScript |
 | `src-tauri` | The desktop app: windows, printing, presets and updates |
@@ -109,4 +110,4 @@ Charges and seating depths printed on a sheet are only labels, not load data. Al
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). The included fonts are under the [SIL Open Font License](crates/sps_core/assets/fonts/OFL.txt).
+[GPL-3.0-or-later](LICENSE). The included fonts are under the [SIL Open Font License](crates/core_engine/assets/fonts/OFL.txt).

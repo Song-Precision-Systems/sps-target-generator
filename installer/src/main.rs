@@ -1,4 +1,3 @@
-//! The window: one dialog while it downloads, and one if something is wrong.
 #![windows_subsystem = "windows"]
 
 #[cfg(not(windows))]
@@ -31,7 +30,6 @@ mod window {
         version: String,
         got: u64,
         all: Option<u64>,
-        /// The bar has a length to fill.
         filling: bool,
         cancelled: bool,
         done: Option<Result<Vec<u8>, Problem>>,
@@ -63,7 +61,6 @@ mod window {
         unsafe { ShellExecuteW(None, w!("open"), &page, None, None, SW_SHOWNORMAL) };
     }
 
-    /// Downloads while the dialog shows how far it is.
     fn fetch() -> Result<Vec<u8>, Problem> {
         let now = Arc::new(Shared::default());
         let theirs = Arc::clone(&now);
@@ -90,7 +87,6 @@ mod window {
         now.done.take().unwrap_or(Err(Problem::Cancelled))
     }
 
-    /// Says what is wrong. Gives back the button.
     fn explain(problem: &Problem) -> i32 {
         let (head, text) = match problem {
             Problem::Offline => (
@@ -149,7 +145,6 @@ mod window {
                 pButtons: buttons.as_ptr(),
                 ..Default::default()
             };
-            // The app's own icon, sharp at any scale.
             let side = GetSystemMetrics(SM_CXICON);
             if let Ok(icon) = LoadIconWithScaleDown(Some(own), PCWSTR(1 as _), side, side) {
                 flags |= TDF_USE_HICON_MAIN;
@@ -167,7 +162,6 @@ mod window {
         }
     }
 
-    /// Called about five times a second while downloading.
     unsafe extern "system" fn tick(
         window: HWND,
         what: TASKDIALOG_NOTIFICATIONS,

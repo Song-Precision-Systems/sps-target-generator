@@ -1,9 +1,6 @@
-//! macOS and Linux, until each has its own implementation: printing opens the
-//! PDF, which asks its viewer not to scale it.
-
 use super::{Platform, Printed};
-use sps_core::model::Config;
-use sps_core::scene::Scene;
+use core_engine::model::Config;
+use core_engine::scene::Scene;
 use tauri::{Manager, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
@@ -17,7 +14,7 @@ impl Platform for Generic {
         pages: &[Scene],
     ) -> Result<Printed, String> {
         let path = std::env::temp_dir().join(format!("{name}.pdf"));
-        let pdf = sps_export::pdf(pages, cfg.export.copies as usize)?;
+        let pdf = export_engine::pdf(pages, cfg.export.copies as usize)?;
         std::fs::write(&path, pdf).map_err(|e| e.to_string())?;
         window
             .app_handle()

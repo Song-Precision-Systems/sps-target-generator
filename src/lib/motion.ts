@@ -1,10 +1,7 @@
-/** Follows the Windows "Animation effects" switch. */
 export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Quick at first, then slower: 1 - (1 - t)² as a curve. */
 const easing = "cubic-bezier(0.3333, 0.6667, 0.6667, 1)";
 
-/** Panels rise and fade in once, on launch. */
 export function riseIn(targets: Element[]) {
   if (still()) return;
   targets.forEach((target, i) =>
@@ -23,7 +20,6 @@ export function settle(target: Element) {
   if (!still()) target.animate({ scale: [0.98, 1] }, { duration: 160, easing });
 }
 
-/** Moves a number the same way, one step for each frame. Returns what stops it. */
 export function glide(from: number, to: number, step: (v: number) => void) {
   const start = performance.now();
   const go = (now: number) => {

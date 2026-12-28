@@ -1,16 +1,14 @@
-//! The open target, its undo history, and the saved presets.
-
 use crate::store;
+use core_engine::convert::{self, Conversion};
+use core_engine::fields::{self, Field};
+use core_engine::hand::{self, Hand};
+use core_engine::help;
+use core_engine::model::{Config, Export, FieldId, Style, Units, MOST_SPOTS};
+use core_engine::scene::Rect;
+use core_engine::sheet::{self, Shown};
+use core_engine::units::{fmt_distance, AngleUnit, Size, IN, YD};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sps_core::convert::{self, Conversion};
-use sps_core::fields::{self, Field};
-use sps_core::hand::{self, Hand};
-use sps_core::help;
-use sps_core::model::{Config, Export, FieldId, Style, Units, MOST_SPOTS};
-use sps_core::scene::Rect;
-use sps_core::sheet::{self, Shown};
-use sps_core::units::{fmt_distance, AngleUnit, Size, IN, YD};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -19,11 +17,8 @@ use std::time::{Duration, Instant};
 #[serde(default)]
 pub struct AppSettings {
     pub auto_check: bool,
-    /// `stable` or `beta`.
     pub channel: String,
-    /// Along the edges of the preview.
     pub rulers: bool,
-    /// The left and right side bars trade places.
     pub swap_bars: bool,
 }
 
@@ -38,8 +33,6 @@ impl Default for AppSettings {
     }
 }
 
-/// settings.json. Each part is read on its own, so one bad value can't reset
-/// the other.
 #[derive(Serialize)]
 struct Saved<'a> {
     config: &'a Config,
@@ -52,7 +45,6 @@ pub struct Preset {
     pub config: Config,
 }
 
-/// The presets that ship with the app: nothing but settings.
 pub fn built_in() -> Vec<Preset> {
     let preset = |name: &str, style, change: fn(&mut Config)| {
         let mut config = Config::with_style(style);
@@ -72,7 +64,6 @@ pub fn built_in() -> Vec<Preset> {
         }),
         preset("Tracking, Tall Target, 30 MOA", Style::TallTarget, |c| {
             c.options.tall.range = 30;
-            // 30 MOA at 100 yd is 31.4 in, more than one sheet holds.
             c.tile.on = true;
             c.tile.width = 15 * IN / 2;
             c.tile.height = 36 * IN;
@@ -87,23 +78,16 @@ pub fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-/// What a change belongs to, so that one act undoes as one step.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    /// A step of its own.
     Alone,
-    /// Arrow keys or the wheel on one setting, until they pause.
     Nudge(String),
-    /// One visit to a text box. Each keystroke starts again from how things
-    /// were, so passing through "1" on the way to "11" changes nothing else.
     Typing(u32),
 }
 
-/// What to do with one target.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Act {
-    /// Only take it over, so that it can be changed on its own.
     Edit,
     Duplicate,
     Center,
@@ -115,21 +99,15 @@ pub struct Session {
     pub config: Config,
     pub app: AppSettings,
     presets: Vec<Preset>,
-    /// Which page the preview shows.
     page: usize,
-    /// Which target placed by hand the panel shows.
     spot: usize,
-    /// The size in the converter, or None for the one it starts with.
     convert: Option<Size>,
     undo: Vec<Config>,
     redo: Vec<Config>,
     last: Option<(Step, Instant)>,
     changed: bool,
-    /// Where things are saved. None = the file there could not be read, so it
-    /// is left alone.
     settings_file: Option<PathBuf>,
     presets_file: Option<PathBuf>,
-    /// Something the user should know, shown with the next view.
     notice: Option<String>,
 }
 
@@ -151,16 +129,13 @@ pub struct CardRow {
     help: &'static str,
 }
 
-/// Things on the page that belong to one setting.
 #[derive(Serialize)]
 pub struct Part {
     id: String,
     label: String,
-    /// Left, top, right and bottom of each, in inches.
     boxes: Vec<[f64; 4]>,
 }
 
-/// Everything the window shows, rebuilt after each change.
 #[derive(Serialize)]
 pub struct View {
     version: &'static str,
@@ -175,34 +150,22 @@ pub struct View {
     card: Vec<Field>,
     export: Vec<Field>,
     card_fields: Vec<CardRow>,
-    /// The page on show, which one it is, and how many there are.
     svg: String,
     page: usize,
     pages: usize,
-    /// Page width and height in inches.
     paper_size: [f64; 2],
-    /// Left, top, right and bottom of the grid in inches, for the rulers.
     grid_box: [f64; 4],
     length_unit: String,
     square: (String, String),
-    /// The same for the small squares inside, if there are any.
     small_square: Option<(String, String)>,
-    /// Squares across the grid, and down.
     squares: [f64; 2],
-    /// How many across would fill the grid exactly, and the size they would be.
     fits: Vec<(i64, String)>,
     parts: Vec<Part>,
     distance: String,
-    /// Said when a typed number of targets doesn't fit: "3 of 5 bulls fit".
     short: Option<String>,
-    /// Placing targets one by one, for styles that can.
     hand: Option<Hand>,
-    /// What each target covers on this page, in inches, or null if it is not
-    /// drawn. Empty if they can't be placed one by one.
     covers: Vec<Option<[f64; 4]>>,
-    /// The size in the converter, and the same in every unit.
     converter: (String, Vec<Conversion>),
-    /// Quick choices for a grid square of a round angle.
     angle_squares: Vec<&'static str>,
     can_undo: bool,
     can_redo: bool,
@@ -212,7 +175,6 @@ pub struct View {
     notice: Option<String>,
 }
 
-/// Names that differ only in case would be easy to mix up.
 fn same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
@@ -259,7 +221,6 @@ impl Session {
                     .into_iter()
                     .filter_map(|p| serde_json::from_value(p).ok());
                 s.presets = good.collect();
-                // Copies used to be named "Zero // 2".
                 for i in 0..s.presets.len() {
                     let name = s.presets[i].name.replace(" // ", ", ");
                     if !s.presets.iter().any(|p| same(&p.name, &name)) {
@@ -275,8 +236,6 @@ impl Session {
         s
     }
 
-    /// The file to save to. If part of it could not be used, a copy is made
-    /// first; if that fails, the file is not written to at all.
     fn keep(&mut self, file: PathBuf, whole: bool) -> Option<PathBuf> {
         if whole {
             return Some(file);
@@ -290,7 +249,6 @@ impl Session {
         }
     }
 
-    /// The settings file and what to write to it, if anything changed.
     pub fn take_unsaved(&mut self) -> Option<(PathBuf, Vec<u8>)> {
         let file = self.settings_file.clone().filter(|_| self.changed)?;
         let saved = Saved {
@@ -309,13 +267,11 @@ impl Session {
         }
     }
 
-    /// Tried again until it works, so only mentioned.
     pub fn save_failed(&mut self, e: String) {
         self.changed = true;
         self.notice = Some(e);
     }
 
-    /// Change the target, remembering how it was. On error nothing changes.
     pub fn change(
         &mut self,
         step: Step,
@@ -346,7 +302,6 @@ impl Session {
         }
         self.last = Some((step, Instant::now()));
         if self.undo.last() == Some(&self.config) {
-            // Back where it started: nothing to undo.
             self.undo.pop();
             self.last = None;
         }
@@ -355,7 +310,6 @@ impl Session {
         Ok(())
     }
 
-    /// Escape in a text box: put back what was there before typing.
     pub fn cancel_typing(&mut self, visit: u32) {
         let typed = matches!(&self.last, Some((Step::Typing(v), _)) if *v == visit);
         if let Some(before) = self.undo.pop_if(|_| typed) {
@@ -365,12 +319,10 @@ impl Session {
         }
     }
 
-    /// Back to the defaults, keeping units, paper and export settings.
     pub fn new_target(&mut self) -> Result<(), String> {
         self.change(Step::Alone, |c| {
             let mut fresh = Config {
                 units: Units {
-                    // The defaults are in MOA, and are converted below.
                     angle: Units::default().angle,
                     ..c.units.clone()
                 },
@@ -385,8 +337,6 @@ impl Session {
         })
     }
 
-    /// Every setting as it was when the app was new. Presets stay, and undo
-    /// brings the target back.
     pub fn reset(&mut self) -> Result<(), String> {
         self.change(Step::Alone, |c| {
             *c = Config::default();
@@ -411,13 +361,11 @@ impl Session {
         self.convert.unwrap_or(Size::angle(1000, AngleUnit::Moa))
     }
 
-    /// Show `text` in every unit. It is not part of the target.
     pub fn convert(&mut self, text: &str) -> Result<(), String> {
         self.convert = Some(convert::read(text, self.converting(), &self.config)?);
         Ok(())
     }
 
-    /// Another target like the picked one, which is then picked.
     pub fn add_target(&mut self) -> Result<(), String> {
         let like = self.spot;
         let mut added = like;
@@ -434,8 +382,6 @@ impl Session {
         self.change(Step::Alone, |c| hand::remove(c, n))
     }
 
-    /// Do something with target `n`. In rows and columns, all of them are first
-    /// taken over as they are, so that only this one changes.
     pub fn change_target(&mut self, n: usize, act: Act) -> Result<(), String> {
         let mut pick = n;
         self.change(Step::Alone, |c| {
@@ -477,7 +423,6 @@ impl Session {
         Ok(())
     }
 
-    /// Change the saved presets. If they can't be saved, nothing changes.
     fn edit_presets(
         &mut self,
         f: impl FnOnce(&mut Vec<Preset>) -> Result<(), String>,
@@ -523,7 +468,6 @@ impl Session {
         })
     }
 
-    /// Save the open target. An existing preset with that name is replaced.
     pub fn save_preset(&mut self, name: &str) -> Result<(), String> {
         let name = Self::check_name(name)?;
         let config = self.config.clone();
@@ -537,7 +481,6 @@ impl Session {
         })
     }
 
-    /// "Zero" is copied as "Zero (2)", and that as "Zero (3)".
     pub fn copy_preset(&mut self, name: &str) -> Result<(), String> {
         let config = self.find(name)?.config;
         let base = match name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")) {
@@ -579,7 +522,6 @@ impl Session {
         })
     }
 
-    /// What the file is called unless the user types something else.
     pub fn file_name(&self, shown: Shown) -> String {
         let c = &self.config;
         let shown = match shown {
@@ -609,7 +551,6 @@ impl Session {
             y1: h - m,
         });
         let inch = |nm: i64| nm as f64 / IN as f64;
-        // Fewer targets than before, or none placed by hand at all.
         self.spot = self.spot.min(c.layout.spots.len().saturating_sub(1));
         let moved = shown.scene.groups.first().map_or((0, 0), |g| (g.dx, g.dy));
         let single = c.style.has_spots() && shown.count.targets.len() <= MOST_SPOTS;
@@ -704,8 +645,6 @@ impl Session {
     }
 }
 
-/// Export settings are the user's, not the target's, except how many sheets a
-/// ladder runs over.
 fn keep_export(from: &Config, to: &mut Config) {
     let ladder_pages = to.export.ladder_pages;
     to.export = Export {
@@ -775,7 +714,6 @@ mod tests {
         assert!(!s.view().can_undo);
     }
 
-    /// Typing "11" passes through "1", which would squeeze the margins.
     #[test]
     fn typing_only_counts_what_was_typed_last() {
         let mut s = Session::default();
@@ -796,7 +734,6 @@ mod tests {
         assert_eq!(s.config, start);
     }
 
-    /// Dragging a slider is one step, however far it goes.
     #[test]
     fn a_slide_undoes_as_one_step() {
         let mut s = Session::default();
@@ -813,8 +750,6 @@ mod tests {
         assert_eq!(s.config, start);
     }
 
-    /// A short distance or a small sheet makes other settings smaller, so
-    /// dragging through one must bring them all back.
     #[test]
     fn a_drag_out_and_back_changes_nothing() {
         for (id, typed) in [
@@ -875,15 +810,12 @@ mod tests {
         s.add_target().unwrap();
         let hand = s.view().hand.unwrap();
         assert_eq!((hand.picked, hand.total), (n - 1, n));
-        // Steel is one connected figure.
         set(&mut s, Step::Alone, "/style", "steel").unwrap();
         assert!(s.view().hand.is_none() && s.view().covers.is_empty());
         set(&mut s, Step::Alone, "/style", "aim_grid").unwrap();
         assert_eq!(s.view().hand.unwrap().total, n);
     }
 
-    /// Each is one step, and starts from rows and columns without moving the
-    /// others.
     #[test]
     fn one_target_changes_on_its_own() {
         let mut s = Session::default();
@@ -942,7 +874,6 @@ mod tests {
             set(&mut s, Step::Alone, id, value).unwrap();
         }
         s.new_target().unwrap();
-        // The same as switching a default target to MIL.
         let mut want = Config::default();
         want.set_angle_unit(s.config.units.angle);
         assert_eq!(s.config.options, want.options);
@@ -996,11 +927,10 @@ mod tests {
         }
     }
 
-    /// Files from before counts could be automatic still open.
     #[test]
     fn old_settings_and_presets_open() {
         let dir = Folder::new("old");
-        let old = include_str!("../../crates/sps_core/tests/saved/before-automatic-counts.json");
+        let old = include_str!("../../crates/core_engine/tests/saved/before-automatic-counts.json");
         let settings = format!(r#"{{"config":{old},"app":{{}}}}"#);
         let presets =
             format!(r#"[{{"name":"Mine","config":{old}}},{{"name":"Mine // 2","config":{old}}}]"#);
@@ -1067,7 +997,6 @@ mod tests {
     #[test]
     fn an_unreadable_file_is_never_written_over() {
         let dir = Folder::new("locked");
-        // A folder where the file should be can't be read as a file.
         std::fs::create_dir(dir.0.join("presets.json")).unwrap();
         let mut s = open(&dir);
         assert!(s.view().notice.is_some());
