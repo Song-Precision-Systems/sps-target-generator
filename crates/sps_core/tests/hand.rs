@@ -247,6 +247,49 @@ fn the_middle_changes_on_its_own() {
     assert!(count(&c, c.style).short.is_some());
 }
 
+/// Picking a shape always shows it, however large the centre dot was. A dot
+/// that fits inside is left alone.
+#[test]
+fn a_picked_shape_is_never_under_its_dot() {
+    for style in [Style::SightIn, Style::AimGrid, Style::DotDrill] {
+        for shape in ["diamond", "dot", "square", "cross", "ring"] {
+            for (typed, keeps) in [("1 in", false), ("3 in", false), ("0.3 in", true)] {
+                let mut start = Config::with_style(style);
+                start.options.dots.smallest = Size::nm(IN);
+                start.aim.size = Size::nm(IN);
+                set(&mut start, "/aim/shape", "none").unwrap();
+                set(&mut start, "/aim/dot", typed).unwrap();
+                let name = format!("{style:?} {shape} {typed}");
+                let usual = Aim::default().dot;
+
+                let mut c = start.clone();
+                set(&mut c, "/aim/shape", shape).unwrap();
+                let want = if keeps { start.aim.dot } else { usual };
+                assert_eq!(c.aim.dot, want, "{name}");
+
+                let mut one = start.clone();
+                custom(&mut one);
+                put(&mut one, 0, "shape", shape);
+                assert_eq!(one.aim.dot, start.aim.dot, "{name}");
+                let own = (!keeps).then_some(usual);
+                assert_eq!(one.layout.spots[0].dot, own, "{name}");
+
+                if style != Style::DotDrill {
+                    let mut middle = start.clone();
+                    set(&mut middle, "/aim/centre/shape", shape).unwrap();
+                    assert_eq!(middle.aim.dot, start.aim.dot, "{name}");
+                    assert_eq!(middle.aim.centre.dot, own, "{name}");
+                }
+            }
+        }
+    }
+    // On a small shape the dot is smaller too, in the same proportion.
+    let mut c = Config::default();
+    set(&mut c, "/aim/size", "0.1 in").unwrap();
+    set(&mut c, "/aim/shape", "square").unwrap();
+    assert_eq!(c.aim.dot, Size::nm(330_200));
+}
+
 /// Where a target is on the page.
 fn t_centre(c: &Config, t: &Target) -> P {
     let mid = middle(c);

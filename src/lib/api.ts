@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type LengthUnit = "in" | "cm" | "mm";
 
@@ -136,5 +136,7 @@ export const host = {
   placeMaximize: (r: DOMRect) =>
     invoke<void>("place_maximize", { x: r.x, y: r.y, w: r.width, h: r.height }),
   checkUpdate: () => invoke<UpdateStatus>("check_update"),
-  installUpdate: () => invoke<void>("install_update"),
+  /** `onProgress` gets how much is downloaded, in percent. */
+  installUpdate: (onProgress: (percent: number) => void) =>
+    invoke<void>("install_update", { progress: new Channel<number>(onProgress) }),
 };

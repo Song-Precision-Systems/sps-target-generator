@@ -3,8 +3,11 @@
 
 use crate::session::Session;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
+use tauri::ipc::Channel;
+use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -25,6 +28,24 @@ pub enum Status {
         version: String,
         notes: String,
     },
+}
+
+/// Updates install without a window of their own; the app shows the progress.
+/// An MSI needs an administrator to agree, which a hidden install can't ask.
+pub fn allow_admin_prompt(
+    plugins: &mut HashMap<String, serde_json::Value>,
+    bundle: Option<BundleType>,
+) {
+    if let (Some(BundleType::Msi), Some(updater)) = (bundle, plugins.get_mut("updater")) {
+        updater["windows"]["installMode"] = "passive".into();
+    }
+}
+
+/// How much of a download is here, in whole percent. None if the full size is
+/// not known.
+fn percent(done: u64, all: Option<u64>) -> Option<u64> {
+    let all = all.filter(|all| *all > 0)?;
+    Some((done.saturating_mul(100) / all).min(100))
 }
 
 fn feed(channel: &str) -> String {
@@ -84,11 +105,25 @@ pub async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result
 }
 
 #[tauri::command]
-pub async fn install_update(app: AppHandle, pending: State<'_, Pending>) -> Result<(), String> {
+pub async fn install_update(
+    app: AppHandle,
+    pending: State<'_, Pending>,
+    progress: Channel<u64>,
+) -> Result<(), String> {
     let update = pending.0.lock().map_err(|e| e.to_string())?.clone();
     let update = update.ok_or("There is no update to install")?;
+    let (mut done, mut shown) = (0, None);
+    let more = |size: usize, all| {
+        done += size as u64;
+        let now = percent(done, all);
+        if let Some(now) = now.filter(|_| now != shown) {
+            // Only for show: the download goes on without it.
+            let _ = progress.send(now);
+        }
+        shown = now;
+    };
     let bytes = update
-        .download(|_, _| {}, || {})
+        .download(more, || {})
         .await
         .map_err(|e| format!("Could not download the update: {e}"))?;
     // Installing closes the app at once.
@@ -104,7 +139,7 @@ pub async fn install_update(app: AppHandle, pending: State<'_, Pending>) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::look;
+    use super::{look, percent, BundleType};
     use std::io::{Read, Write};
     use tauri::test::{mock_builder, mock_context, noop_assets};
 
@@ -180,6 +215,35 @@ mod tests {
         // A changed file, and an old build offered as a newer one.
         assert!(update("99.0.0", b"a forged version").is_err());
         assert!(update("99.1.0", good).is_err());
+    }
+
+    /// Nothing but the app's own progress bar shows, except where Windows has to
+    /// ask an administrator.
+    #[test]
+    fn updates_install_without_a_window() {
+        let conf = include_str!("../tauri.conf.json");
+        let conf: serde_json::Value = serde_json::from_str(conf).unwrap();
+        let mode = |bundle| {
+            let updater = conf["plugins"]["updater"].clone();
+            let mut plugins = [("updater".to_string(), updater)].into();
+            super::allow_admin_prompt(&mut plugins, bundle);
+            let updater: tauri_plugin_updater::Config =
+                serde_json::from_value(plugins["updater"].clone()).unwrap();
+            updater.windows.unwrap().install_mode.nsis_args().to_vec()
+        };
+        assert_eq!(mode(Some(BundleType::Nsis)), ["/S"]);
+        assert_eq!(mode(None), ["/S"]);
+        assert_eq!(mode(Some(BundleType::Msi)), ["/P"]);
+    }
+
+    #[test]
+    fn progress_is_the_share_downloaded() {
+        assert_eq!(percent(0, Some(3_398_257)), Some(0));
+        assert_eq!(percent(1_699_129, Some(3_398_257)), Some(50));
+        assert_eq!(percent(3_398_256, Some(3_398_257)), Some(99));
+        assert_eq!(percent(3_398_257, Some(3_398_257)), Some(100));
+        assert_eq!(percent(9, Some(3)), Some(100));
+        assert_eq!((percent(9, None), percent(9, Some(0))), (None, None));
     }
 
     #[test]

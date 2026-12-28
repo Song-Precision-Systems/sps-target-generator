@@ -1,10 +1,13 @@
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
-import { FieldDescription } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Progress } from "@/components/ui/progress";
 import { useApp } from "../../lib/store";
 import { Section } from "../Controls";
 
 export function UpdatesPane() {
-  const { view, update, close, installing, checkUpdate, installUpdate } = useApp();
+  const { view, update, close, installing, downloaded, checkUpdate, installUpdate } = useApp();
+  const id = useId();
   const text = {
     checking: "Checking for updates.",
     latest: `v${view.version} is the latest version.`,
@@ -23,14 +26,22 @@ export function UpdatesPane() {
           {update.notes && (
             <FieldDescription className="whitespace-pre-wrap select-text">{update.notes}</FieldDescription>
           )}
-          <div className="flex flex-col gap-2">
-            <Button onClick={() => installUpdate()} disabled={installing}>
-              {installing ? "Downloading" : "Install and Restart"}
-            </Button>
-            <Button variant="outline" onClick={() => close("right")} disabled={installing}>
-              Later
-            </Button>
-          </div>
+          {installing ? (
+            <Field>
+              <FieldLabel id={id} className="w-full justify-between tabular-nums">
+                {downloaded < 100 ? "Downloading" : "Restarting"}
+                <span>{downloaded}%</span>
+              </FieldLabel>
+              <Progress value={downloaded} aria-labelledby={id} />
+            </Field>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <Button onClick={() => installUpdate()}>Install and Restart</Button>
+              <Button variant="outline" onClick={() => close("right")}>
+                Later
+              </Button>
+            </div>
+          )}
         </>
       ) : (
         <>

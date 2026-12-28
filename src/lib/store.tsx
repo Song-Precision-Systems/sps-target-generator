@@ -38,6 +38,8 @@ interface App {
   update: Update;
   checkUpdate: () => void;
   installing: boolean;
+  /** How much of the update is downloaded, in percent. */
+  downloaded: number;
   installUpdate: () => void;
   busy: boolean;
   /** "PDF", "PNG" or "SVG". */
@@ -159,6 +161,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const [update, setUpdate] = useState<Update>({ state: "checking" });
   const [installing, setInstalling] = useState(false);
+  const [downloaded, setDownloaded] = useState(0);
   const [busy, setBusy] = useState(false);
   const sent = useRef(0);
   const shown = useRef(0);
@@ -248,9 +251,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const installUpdate = useCallback(async () => {
     setInstalling(true);
+    setDownloaded(0);
     downloading.current = true;
     try {
-      await host.installUpdate();
+      await host.installUpdate(setDownloaded);
     } catch (e) {
       complain(e);
       downloading.current = false;
@@ -322,11 +326,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () =>
       view && {
         view, run, act, edit, left, right, presetCalls, open, close, togglePanels, goTo, narrow, update,
-        checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
+        checkUpdate, installing, downloaded, installUpdate, busy, format, exportSheet, print,
       },
     [
       view, run, act, edit, left, right, presetCalls, open, close, togglePanels, goTo, narrow, update,
-      checkUpdate, installing, installUpdate, busy, format, exportSheet, print,
+      checkUpdate, installing, downloaded, installUpdate, busy, format, exportSheet, print,
     ],
   );
   const actions = useMemo(() => ({ run, act, edit, goTo }), [run, act, edit, goTo]);

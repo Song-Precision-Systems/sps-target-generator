@@ -10,9 +10,12 @@ mod window;
 use session::Session;
 use std::sync::Mutex;
 use std::time::Duration;
+use tauri::utils::platform::bundle_type;
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 fn main() {
+    let mut context = tauri::generate_context!();
+    updates::allow_admin_prompt(&mut context.config_mut().plugins.0, bundle_type());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
@@ -89,7 +92,7 @@ fn main() {
             });
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("the app could not start");
     app.run(|handle, event| {
         if let RunEvent::Exit = event {

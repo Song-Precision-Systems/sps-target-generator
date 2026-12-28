@@ -56,7 +56,7 @@ Your printer has the last word, so check it:
 
 - **Public Code:** GitHub builds every release from the code in this repository.
 - **Signed Releases:** releases are signed with our own key. The installer and the app's updater check that signature and install nothing if it doesn't match.
-- **Works Offline:** the app needs no account. It looks for updates on GitHub when it starts and once a day while open, which can be turned off in Settings. An update is only installed when you choose to.
+- **Works Offline:** the app needs no account. It looks for updates on GitHub when it starts and once a day while open, which can be turned off in Settings. An update is only installed when you choose to, with its progress shown in the app.
 
 The installer needs the internet, since it always gets the newest version. It has no Windows certificate yet, so Windows may show a SmartScreen notice. It is also on the [Releases](https://github.com/Song-Precision-Systems/sps-target-generator/releases/latest) page.
 

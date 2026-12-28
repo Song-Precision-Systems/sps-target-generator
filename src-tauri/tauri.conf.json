@@ -29,7 +29,12 @@
     }
   },
   "plugins": {
-    "updater": { "pubkey": "", "endpoints": [], "requireSignedVersion": true }
+    "updater": {
+      "pubkey": "",
+      "endpoints": [],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "quiet" }
+    }
   },
   "bundle": {
     "active": true,

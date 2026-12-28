@@ -3579,7 +3579,7 @@ dependencies = [
 
 [[package]]
 name = "sps-target-generator"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "chrono",
  "directories",
@@ -3598,7 +3598,7 @@ dependencies = [
 
 [[package]]
 name = "sps_cli"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "sps_core",
  "sps_export",
@@ -3606,7 +3606,7 @@ dependencies = [
 
 [[package]]
 name = "sps_core"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "proptest",
  "serde",
@@ -3616,7 +3616,7 @@ dependencies = [
 
 [[package]]
 name = "sps_export"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "lopdf",
  "pdf-writer",

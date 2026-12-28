@@ -908,6 +908,42 @@ fn parse(kind: Kind, input: &str, now: &Value, cfg: &Config) -> Result<Value, St
     })
 }
 
+/// The shape that was just picked has to show. A centre dot that would cover
+/// it goes back to the usual size, or smaller on a small shape.
+fn uncover(cfg: &mut Config, id: &str) {
+    let spot = match spot_part(id) {
+        Some((n, "shape")) => cfg.layout.spots.get(n).cloned(),
+        None if id == "/aim/centre/shape" => Some(cfg.aim.centre.clone()),
+        None if id == "/aim/shape" => Some(Spot::default()),
+        _ => None,
+    };
+    let Some(spot) = spot else { return };
+    let look = cfg.look(&spot);
+    let at = |s: Size| s.at(cfg.distance);
+    let size = match cfg.style {
+        Style::DotDrill if spot.size.is_some() => at(look.options.dots.largest),
+        Style::DotDrill => at(look.options.dots.largest).min(at(look.options.dots.smallest)),
+        _ => at(look.aim.size),
+    };
+    // The widest dot that stays inside.
+    let inside = match look.aim.shape {
+        AimShape::None => return,
+        // Root two times narrower across its sides.
+        AimShape::Diamond => scaled(size, 1_000_000, 1_414_214),
+        _ => size,
+    };
+    if size == 0 || at(look.aim.dot) < inside {
+        return;
+    }
+    let usual = at(Aim::default().dot);
+    let dot = Size::nm(usual.min(scaled(size, usual, IN) / 2 * 2));
+    match spot_part(id) {
+        Some((n, _)) => cfg.layout.spots[n].dot = Some(dot),
+        None if id == "/aim/shape" => cfg.aim.dot = dot,
+        None => cfg.aim.centre.dot = Some(dot),
+    }
+}
+
 /// `all` is `cfg` as JSON.
 fn put(cfg: &mut Config, id: &str, v: Value, mut all: Value) -> Result<(), String> {
     match id {
@@ -926,6 +962,7 @@ fn put(cfg: &mut Config, id: &str, v: Value, mut all: Value) -> Result<(), Strin
             let next = Config::from_json(all).map_err(|e| e.to_string())?;
             let angle_was = std::mem::take(&mut cfg.angle_was);
             *cfg = Config { angle_was, ..next };
+            uncover(cfg, id);
         }
     }
     cfg.clean();
