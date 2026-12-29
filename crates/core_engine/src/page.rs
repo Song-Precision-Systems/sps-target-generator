@@ -416,7 +416,7 @@ impl Tiles {
         } else {
             ((size - over + step - 1) / step).min(MOST_TILES)
         };
-        let start = (size - (count * step + over)) / 2;
+        let start = ((size - (count * step + over)) / 2).max(0);
         Self {
             count,
             step,
@@ -582,15 +582,18 @@ pub fn joined(cfg: &Config, today: &str, ladder: i64) -> Joined {
     } = Tiling::new(cfg, inside(cfg, &mut Canvas::new(&cfg.ink)));
     let mut big = Canvas::new(&cfg.ink);
     let count = with_footer(&mut big, cfg, all, today, ladder);
-    let (w, h) = (
-        across.count * across.step + across.over,
-        down.count * down.step + down.over,
-    );
+    let (w, h) = cfg.paper.dims();
+    let wide = |l: &Tiles, size: Nm| size.min(l.count * l.step + l.over);
+    let clip = Rect {
+        x1: window.x0 + wide(&across, cfg.tile.width),
+        y1: window.y0 + wide(&down, cfg.tile.height),
+        ..window
+    };
     let mut sheets = Vec::new();
     let mut seams = Canvas::new(&cfg.ink);
     for j in 0..down.count {
         for i in 0..across.count {
-            let (x0, y0) = (i * across.step, j * down.step);
+            let (x0, y0) = (window.x0 + i * across.step, window.y0 + j * down.step);
             let at = Rect {
                 x0,
                 y0,
@@ -605,13 +608,7 @@ pub fn joined(cfg: &Config, today: &str, ladder: i64) -> Joined {
             sheets.push(at);
         }
     }
-    let (dx, dy) = (-across.start, -down.start);
-    let clip = Rect {
-        x0: 0,
-        y0: 0,
-        x1: w,
-        y1: h,
-    };
+    let (dx, dy) = (window.x0 - across.start, window.y0 - down.start);
     let mut parts = moved(&big.parts, (dx, dy), clip);
     parts.append(&mut seams.parts);
     let group = |(dx, dy), items| Group {
@@ -622,8 +619,8 @@ pub fn joined(cfg: &Config, today: &str, ladder: i64) -> Joined {
     };
     Joined {
         scene: Scene {
-            w,
-            h,
+            w: clip.x1 + w - window.x1,
+            h: clip.y1 + h - window.y1,
             parts,
             groups: vec![group((dx, dy), big.items), group((0, 0), seams.items)],
         },

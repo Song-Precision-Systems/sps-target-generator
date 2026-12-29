@@ -423,29 +423,10 @@ const Info = (props: React.ComponentProps<typeof Button>) => (
 
 const InfoBar = memo(function InfoBar() {
   const { view, goTo } = useApp();
-  const paper = view.paper.find((f) => f.id === "/paper/size");
-  const label = paper?.options.find(([value]) => value === paper.value)?.[1] ?? "";
-  const name = label.replace(/ [\d.]+ \u00d7.*/, "");
-  const joined = view.tiles?.sheets.length ? view.tiles : null;
-  const size = view.paper_size.map((v) => +(v * PER_INCH[view.length_unit]).toFixed(2));
   return (
     <footer className="line-t grid h-7 shrink-0 grid-cols-[1fr_auto_1fr] items-center overflow-hidden bg-sidebar px-[7px] whitespace-nowrap">
-      <div className="flex min-w-0">
-        <Info onClick={() => goTo("/paper/size")}>
-          <span>
-            {name}
-            <span className="@max-[560px]:hidden">
-              , {joined && `${joined.across} \u00d7 ${joined.down} Sheets, `}
-              {size.join(" \u00d7 ")} {view.length_unit}
-            </span>
-          </span>
-        </Info>
-      </div>
-      {view.short ? (
-        <span role="status" className="text-xs">{view.short}</span>
-      ) : (
-        <Info onClick={() => goTo("/grid/square")}>{view.square.join(" = ")}</Info>
-      )}
+      <span />
+      <span role="status" className="text-xs">{view.short}</span>
       <div className="flex min-w-0 justify-end">
         <Info onClick={() => goTo("/distance")}>{view.distance}</Info>
       </div>

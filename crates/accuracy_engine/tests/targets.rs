@@ -558,12 +558,41 @@ fn nothing_sits_between_joined_sheets() {
                         "{name}: {n}"
                     );
                 }
-                let last = whole.joined[5];
-                assert_eq!((last.x1, last.y1), (whole.scene.w, whole.scene.h), "{name}");
-                assert!((whole.scene.w - c.tile.width).abs() <= 1, "{name}");
-                assert!((whole.scene.h - c.tile.height).abs() <= 1, "{name}");
+                let (first, last) = (whole.joined[0], whole.joined[5]);
+                let edge = 2 * c.paper.margin;
+                assert_eq!((first.x0, first.y0), (edge / 2, edge / 2), "{name}");
+                assert!((whole.scene.w - last.x1 - edge / 2).abs() <= 1, "{name}");
+                assert!((whole.scene.h - last.y1 - edge / 2).abs() <= 1, "{name}");
+                assert!((whole.scene.w - c.tile.width - edge).abs() <= 1, "{name}");
+                assert!((whole.scene.h - c.tile.height - edge).abs() <= 1, "{name}");
             }
         }
+    }
+}
+
+#[test]
+fn the_header_keeps_its_margins_at_any_tiled_size() {
+    let mut c = Config::default();
+    c.tile.on = true;
+    for (w, h) in [(29, 73), (29, 77), (40, 50), (31, 22)] {
+        (c.tile.width, c.tile.height) = (w * IN / 2, h * IN / 2);
+        let page = build(&c, "").pages.remove(0);
+        let joined = core_engine::sheet::build_joined(&c, "", 0).scene;
+        let m = c.paper.margin;
+        for s in [&page, &joined] {
+            let g = &s.groups[0];
+            let rule = g
+                .items
+                .iter()
+                .find(|i| i.role == Role::Header && matches!(i.shape, Shape::Line(..)));
+            let b = rule.unwrap().bounds();
+            let at = (b.x0 + g.dx, b.y0 + g.dy);
+            assert_eq!(at, (m, m + core_engine::page::HEADER_RULE), "{w} x {h}");
+        }
+        let g = &joined.groups[0];
+        let ends = g.items.iter().map(|i| i.bounds().x1 + g.dx).max().unwrap();
+        assert!((joined.w - ends - m).abs() <= IN / 20, "{w} x {h}: {ends}");
+        assert!((joined.h - 2 * m - c.tile.height).abs() <= 1, "{w} x {h}");
     }
 }
 
@@ -584,9 +613,10 @@ fn tiled_sizes_stay_on_whole_sheets() {
     ] {
         set(&mut c, id, v).unwrap();
         assert_eq!(tiled(&c), (2, 2), "{id}");
-        let joined = core_engine::sheet::build_joined(&c, "", 0).scene;
-        assert!((joined.w - c.tile.width).abs() <= 1, "{id}");
-        assert!((joined.h - c.tile.height).abs() <= 1, "{id}");
+        let last = core_engine::sheet::build_joined(&c, "", 0).joined[3];
+        let first = core_engine::sheet::build_joined(&c, "", 0).joined[0];
+        assert!((last.x1 - first.x0 - c.tile.width).abs() <= 1, "{id}");
+        assert!((last.y1 - first.y0 - c.tile.height).abs() <= 1, "{id}");
     }
     for n in 1..=8 {
         slide(&mut c, "/tile/width", n).unwrap();
