@@ -4,7 +4,7 @@ members = ["crates/core_engine", "crates/export_engine", "crates/accuracy_engine
 default-members = ["crates/core_engine", "crates/export_engine", "crates/accuracy_engine", "crates/sps_cli"]
 
 [workspace.package]
-version = "1.9.0"
+version = "1.9.1"
 edition = "2021"
 authors = ["Song Precision Systems"]
 license = "GPL-3.0-or-later"

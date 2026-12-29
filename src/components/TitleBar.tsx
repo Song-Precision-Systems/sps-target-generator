@@ -45,7 +45,6 @@ function useMenus(): [string, MenuEntry[]][] {
         { name: "Export", keys: "Ctrl+E", off: busy, go: () => exportSheet() },
         { name: "Print", keys: "Ctrl+P", off: busy, go: () => print() },
         "-",
-        { name: "Settings", keys: "Ctrl+,", go: () => open("settings") },
         { name: "Exit", go: () => void getCurrentWindow().close() },
       ],
     ],
