@@ -12,6 +12,7 @@ export function SettingsPane() {
   const id = useId();
   const rulers = useId();
   const swap = useId();
+  const light = useId();
   const [asking, setAsking] = useState<boolean | null>(null);
   const reset = async () => {
     setAsking(false);
@@ -35,6 +36,14 @@ export function SettingsPane() {
         </Row>
       </Section>
       <Section title="Window">
+        <Row label="Light Mode" help="Switches the app to light colors. The sheet stays the same." htmlFor={light} narrow>
+          <Switch
+            id={light}
+            aria-label="Light Mode"
+            checked={view.app.light_mode}
+            onCheckedChange={(on) => void act("app_setting", { key: "light_mode", value: String(on) })}
+          />
+        </Row>
         <Row
           label="Swap Side Bars"
           help="Puts the left bar on the right and the right bar on the left."

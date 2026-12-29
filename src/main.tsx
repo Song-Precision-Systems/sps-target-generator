@@ -1,3 +1,4 @@
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { StrictMode, useEffect, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "@/components/ui/sonner";
@@ -14,6 +15,11 @@ import { ZoomProvider } from "./lib/zoom";
 function Shell() {
   const { view, close, narrow } = useApp();
   const body = useRef<HTMLDivElement>(null);
+  const light = view.app.light_mode;
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("dark", !light);
+    void getCurrentWebviewWindow().setBackgroundColor(light ? "#ffffff" : "#0a0a0a");
+  }, [light]);
   useLayoutEffect(() => {
     if (body.current) riseIn([...body.current.children]);
     void document.fonts.ready.then(host.ready);

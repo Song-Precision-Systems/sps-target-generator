@@ -69,6 +69,7 @@ export interface View {
     channel: "stable" | "beta";
     rulers: boolean;
     swap_bars: boolean;
+    light_mode: boolean;
     left_panel: string | null;
     right_panel: string | null;
   };

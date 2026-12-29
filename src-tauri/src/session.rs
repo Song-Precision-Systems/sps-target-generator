@@ -23,6 +23,7 @@ pub struct AppSettings {
     pub channel: String,
     pub rulers: bool,
     pub swap_bars: bool,
+    pub light_mode: bool,
     pub left_panel: Option<String>,
     pub right_panel: Option<String>,
 }
@@ -34,6 +35,7 @@ impl Default for AppSettings {
             channel: "stable".into(),
             rulers: true,
             swap_bars: false,
+            light_mode: false,
             left_panel: Some("target".into()),
             right_panel: None,
         }
@@ -485,6 +487,7 @@ impl Session {
             ("auto_check", "true" | "false") => self.app.auto_check = value == "true",
             ("rulers", "true" | "false") => self.app.rulers = value == "true",
             ("swap_bars", "true" | "false") => self.app.swap_bars = value == "true",
+            ("light_mode", "true" | "false") => self.app.light_mode = value == "true",
             ("channel", "stable" | "beta") => self.app.channel = value.into(),
             _ => return Err("Unknown setting".into()),
         }
@@ -994,6 +997,8 @@ mod tests {
         assert!(!s.view().app.rulers);
         s.set_app("swap_bars", "true").unwrap();
         assert!(s.view().app.swap_bars);
+        s.set_app("light_mode", "true").unwrap();
+        assert!(s.view().app.light_mode);
         let before = s.config.clone();
         s.reset().unwrap();
         assert_eq!(s.config, fresh);
