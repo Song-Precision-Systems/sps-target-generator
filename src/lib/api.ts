@@ -58,7 +58,7 @@ export interface View {
   parts: { id: string; label: string; boxes: [number, number, number, number][] }[];
   distance: string;
   short: string | null;
-  hand: { custom: Field; picked: number; total: number; fields: Field[] } | null;
+  hand: { custom: Field; picked: number; total: number; fields: Field[]; middle: Field[] } | null;
   covers: ([number, number, number, number] | null)[];
   converter: [string, { label: string; value: string; help: string }[]];
   angle_squares: string[];

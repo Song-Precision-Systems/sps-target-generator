@@ -625,14 +625,24 @@ impl<'a> Draw<'a> {
             placed = self.rows(r, LabelSide::Below, low);
             self.count.short = Some("The zeroing dot doesn't fit".into());
         }
-        let (cells, reach, asked) = placed;
+        let (mut cells, reach, asked) = placed;
         self.counted_grid(&cells, asked, "aim point");
         if self.want == Want::Number {
             return (cells, reach);
         }
         let one = self.one();
-        let own = self.middle(&cells, reach, low);
+        let mut own = self.middle(&cells, reach, low);
         let number = [self.longest(cells.len() as i64)];
+        if let Some((at, look)) = &mut own {
+            let d = self.like(look);
+            let r = d.aim_reach();
+            let its = d.under(r, low, d.labelled(r, &number, LabelSide::Below));
+            let its = its.around(cells[*at].c);
+            cells.retain(|c| c.middle || !reach.around(c.c).touches(&its));
+            *at = cells.iter().position(|c| c.middle).unwrap_or(0);
+            self.count.drawn = cells.len() as i64;
+            self.count.middle = self.count.middle.map(|m| Middle { at: *at, ..m });
+        }
         for (i, c) in cells.iter().enumerate() {
             match &own {
                 Some((at, look)) if *at == i => {
@@ -696,7 +706,7 @@ impl<'a> Draw<'a> {
         };
         let others: Vec<Rect> = cells
             .iter()
-            .filter(|c| !c.middle)
+            .filter(|c| !c.middle && self.cfg.grid.extent == GridExtent::Target)
             .map(|c| reach.around(c.c))
             .collect();
         let fits = |size: Nm| {

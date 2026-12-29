@@ -35,6 +35,46 @@ fn middle(c: &Config) -> P {
     build(c, "").pages[0].grid_box().unwrap().centre()
 }
 
+#[test]
+fn the_middle_keeps_its_settings_when_others_are_removed() {
+    for style in [Style::SightIn, Style::AimGrid] {
+        for offset in ["0", "0.5 in"] {
+            let mut c = Config::with_style(style);
+            if offset != "0" {
+                set(&mut c, "/layout/auto_centre", "false").unwrap();
+                set(&mut c, "/layout/offset_x", offset).unwrap();
+            }
+            set(&mut c, "/aim/centre/shape", "ring").unwrap();
+            set(&mut c, "/aim/centre/size", "1.5 in").unwrap();
+            let own = |f: &Field| f.id.starts_with("/aim/centre/");
+            let before: Vec<Field> = options(&c).into_iter().filter(own).collect();
+            assert_eq!(before.len(), 4);
+            custom(&mut c);
+            let at = |c: &Config| {
+                let n = count(c, style);
+                panel(c, &n, 0).unwrap().middle
+            };
+            let first = at(&c);
+            let middle: usize = first[0].id.split('/').nth(3).unwrap().parse().unwrap();
+            remove(&mut c, middle + 1).unwrap();
+            remove(&mut c, middle - 1).unwrap();
+            let after = at(&c);
+            for (a, b) in before.iter().zip(&after) {
+                let same = (&a.label, &a.value, &a.help) == (&b.label, &b.value, &b.help);
+                assert!(same, "{style:?} {offset}: {a:?} {b:?}");
+            }
+            assert_eq!(after.len(), 4);
+            let size = after.iter().find(|f| f.id.ends_with("/size")).unwrap();
+            assert!(size.slide.is_some());
+            set(&mut c, &size.id, "2 in").unwrap();
+            assert_eq!(c.layout.spots[middle - 1].size, Some(Size::nm(2 * IN)));
+            assert_eq!(at(&c)[1].value, "2 in");
+            remove(&mut c, middle - 1).unwrap();
+            assert!(at(&c).is_empty());
+        }
+    }
+}
+
 fn everywhere(check: impl Fn(Config, &str) + Sync) {
     std::thread::scope(|s| {
         for style in STYLES {
@@ -200,10 +240,15 @@ fn the_middle_changes_on_its_own() {
                         c.aim.centre.size = Some(Size::nm(size));
                         let now = count(&c, style);
                         assert!(now.short.is_none() && now.middle.unwrap().own, "{name}");
-                        for (i, (a, b)) in now.targets.iter().zip(&start.targets).enumerate() {
-                            assert!(i == 4 || a == b, "{name}");
-                        }
-                        let t = &now.targets[4];
+                        let at = now.middle.unwrap().at;
+                        let t = &now.targets[at];
+                        let mut others = now.targets.clone();
+                        others.remove(at);
+                        let mut clear = start.targets.clone();
+                        clear.remove(4);
+                        clear.retain(|o| !o.covers.touches(&t.covers));
+                        assert_eq!(others, clear, "{name} {shape} {size}");
+                        assert_eq!(now.drawn, now.targets.len() as i64, "{name}");
                         assert_eq!((t.x, t.y), (start.targets[4].x, start.targets[4].y));
                         let at = |i: &Item| {
                             i.role == Role::Aim && i.bounds().centre() == t_centre(&c, t)
@@ -269,6 +314,72 @@ fn a_picked_shape_is_never_under_its_dot() {
     set(&mut c, "/aim/size", "0.1 in").unwrap();
     set(&mut c, "/aim/shape", "square").unwrap();
     assert_eq!(c.aim.dot, Size::nm(330_200));
+}
+
+#[test]
+fn placed_targets_fill_a_growing_sheet() {
+    let sheets = |c: &mut Config, id: &str, n: i64| {
+        let (across, down) = core_engine::page::tile_fits(c);
+        let fit = if id == "/tile/width" { across } else { down };
+        let size = format!("{} mm", fit.size(n) as f64 / MM as f64);
+        set(c, id, &size).unwrap();
+    };
+    for style in [Style::SightIn, Style::AimGrid, Style::DotDrill] {
+        for numbered in ["false", "true"] {
+            let mut c = Config::with_style(style);
+            set(&mut c, "/layout/numbering", numbered).unwrap();
+            set(&mut c, "/tile/on", "true").unwrap();
+            sheets(&mut c, "/tile/width", 2);
+            sheets(&mut c, "/tile/height", 1);
+            custom(&mut c);
+            let all = c.layout.spots.len();
+            let gone = [all / 2 + 1, all / 2 - 1].map(|n| {
+                let s = c.layout.spots[n].clone();
+                remove(&mut c, n).unwrap();
+                (s.x, s.y)
+            });
+            let start = c.clone();
+            let mut last = c.layout.spots.len();
+            for (id, n) in [
+                ("/tile/height", 2),
+                ("/tile/height", 3),
+                ("/tile/width", 3),
+                ("/tile/height", 4),
+            ] {
+                sheets(&mut c, id, n);
+                let name = format!("{style:?} {numbered} {id} {n}");
+                let spots = &c.layout.spots;
+                assert!(spots.len() > last, "{name}: {} of {last}", spots.len());
+                last = spots.len();
+                let now = count(&c, style);
+                assert!(now.short.is_none(), "{name}: {:?}", now.short);
+                let has = |x: Nm, y: Nm| spots.iter().any(|s| (s.x, s.y) == (x, y));
+                assert!(gone.iter().all(|(x, y)| !has(*x, *y)), "{name}");
+                assert!(start.layout.spots.iter().all(|s| has(s.x, s.y)), "{name}");
+                let ys: std::collections::BTreeSet<Nm> = spots.iter().map(|s| s.y).collect();
+                let ys: Vec<Nm> = ys.into_iter().collect();
+                let apart = ys[1] - ys[0];
+                assert!(ys.windows(2).all(|w| w[1] - w[0] == apart), "{name}");
+                let t = &now.targets[0];
+                assert!(ys[0] - t.down.0 < apart, "{name}");
+                assert!(t.down.1 - ys[ys.len() - 1] < apart, "{name}");
+            }
+            sheets(&mut c, "/tile/width", 2);
+            sheets(&mut c, "/tile/height", 1);
+            assert_eq!(c.layout.spots, start.layout.spots, "{style:?} {numbered}");
+        }
+    }
+}
+
+#[test]
+fn a_few_placed_targets_stay_as_they_are() {
+    let mut c = Config::default();
+    set(&mut c, "/tile/on", "true").unwrap();
+    custom(&mut c);
+    c.layout.spots.truncate(3);
+    let before = c.layout.spots.clone();
+    set(&mut c, "/tile/height", "60 in").unwrap();
+    assert_eq!(c.layout.spots, before);
 }
 
 fn t_centre(c: &Config, t: &Target) -> P {

@@ -5,6 +5,7 @@ use crate::scene::Rect;
 use crate::targets::{Count, Target};
 use crate::units::{scaled, LengthUnit, Nm, Size, CM, IN};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Hand {
@@ -12,6 +13,7 @@ pub struct Hand {
     pub picked: usize,
     pub total: usize,
     pub fields: Vec<Field>,
+    pub middle: Vec<Field>,
 }
 
 pub fn panel(cfg: &Config, count: &Count, picked: usize) -> Option<Hand> {
@@ -23,6 +25,10 @@ pub fn panel(cfg: &Config, count: &Count, picked: usize) -> Option<Hand> {
         total: if on { total } else { 0 },
         fields: match on {
             true => fields::spot(cfg, count, picked),
+            false => Vec::new(),
+        },
+        middle: match cfg.by_hand() {
+            true => fields::middle(cfg, count),
             false => Vec::new(),
         },
     })
@@ -104,6 +110,146 @@ pub fn remove(cfg: &mut Config, n: usize) -> Result<(), String> {
     }
     spots.remove(n);
     Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct Line {
+    pitch: Option<Nm>,
+    from: Nm,
+}
+
+fn commonest(all: impl Iterator<Item = Nm>) -> Option<(Nm, usize)> {
+    let mut seen = BTreeMap::new();
+    all.for_each(|v| *seen.entry(v).or_insert(0) += 1);
+    seen.into_iter().rev().max_by_key(|(_, n)| *n)
+}
+
+impl Line {
+    fn through(at: &[(Nm, Nm)]) -> Option<Self> {
+        let mut rows = at.to_vec();
+        rows.sort_unstable_by_key(|(v, other)| (*other, *v));
+        let gaps = rows
+            .windows(2)
+            .filter(|w| w[0].1 == w[1].1 && w[0].0 != w[1].0)
+            .map(|w| w[1].0 - w[0].0);
+        let pitch = commonest(gaps).filter(|(_, n)| *n > 1).map(|g| g.0);
+        let part = |v: Nm| pitch.map_or(v, |p| v.rem_euclid(p));
+        let from = commonest(at.iter().map(|(v, _)| part(*v)))?.0;
+        Some(Self { pitch, from })
+    }
+
+    fn step(&self, v: Nm) -> Option<i64> {
+        match self.pitch {
+            Some(p) => ((v - self.from) % p == 0).then(|| (v - self.from) / p),
+            None => (v == self.from).then_some(0),
+        }
+    }
+
+    fn at(&self, k: i64) -> Nm {
+        self.from + k * self.pitch.unwrap_or(0)
+    }
+
+    fn steps(&self, (first, last): (i64, i64), grows: bool, (lo, hi): (Nm, Nm)) -> (i64, i64) {
+        match self.pitch.filter(|_| grows) {
+            Some(p) => (
+                first.min(-(self.from - lo).div_euclid(p)),
+                last.max((hi - self.from).div_euclid(p)),
+            ),
+            None => (first, last),
+        }
+    }
+}
+
+pub fn refill(cfg: &mut Config, was: &Count) {
+    let sized = cfg.style == Style::DotDrill;
+    if !cfg.by_hand() || !(sized || matches!(cfg.style, Style::SightIn | Style::AimGrid)) {
+        return;
+    }
+    let now = page::count(cfg);
+    let spots = &cfg.layout.spots;
+    let places: Vec<(Nm, Nm)> = spots.iter().map(|s| (s.x, s.y)).collect();
+    let turned: Vec<(Nm, Nm)> = places.iter().map(|(x, y)| (*y, *x)).collect();
+    let (Some(across), Some(down)) = (Line::through(&places), Line::through(&turned)) else {
+        return;
+    };
+    let cell = |s: &Spot| Some((across.step(s.x)?, down.step(s.y)?));
+    let usual = |x: Nm, y: Nm, size: Option<Size>| Spot {
+        x,
+        y,
+        size: size.filter(|_| sized),
+        ..Spot::default()
+    };
+    let plain = |s: &Spot| *s == usual(s.x, s.y, s.size) && cell(s).is_some();
+    let lined = spots.iter().filter(|s| cell(s).is_some()).count();
+    if lined < 4 || 2 * lined < spots.len() {
+        return;
+    }
+    let gone = |n: usize| {
+        let fitted = was.targets.get(n).is_some_and(|t| t.fits);
+        plain(&spots[n]) && fitted && !now.targets[n].fits
+    };
+    let kept: Vec<(&Spot, &Target)> = (0..spots.len())
+        .filter(|n| !gone(*n))
+        .map(|n| (&spots[n], &now.targets[n]))
+        .collect();
+    let like = kept.iter().filter(|(s, _)| plain(s)).map(|(_, t)| *t);
+    let Some(like) = like.max_by_key(|t| (t.covers.h(), t.covers.w())) else {
+        return;
+    };
+    let cells: Vec<(i64, i64)> = kept.iter().filter_map(|(s, _)| cell(s)).collect();
+    let ends = |of: fn(&(i64, i64)) -> i64| {
+        let (lo, hi) = (cells.iter().map(of).min(), cells.iter().map(of).max());
+        (lo.unwrap_or(0), hi.unwrap_or(0))
+    };
+    let (cols, rows) = (ends(|c| c.0), ends(|c| c.1));
+    let more_cols = across.steps(cols, now.room.0 > was.room.0, like.across);
+    let more_rows = down.steps(rows, now.room.1 > was.room.1, like.down);
+    let own: Vec<Rect> = kept
+        .iter()
+        .filter(|(s, t)| !plain(s) && t.fits)
+        .map(|(_, t)| t.covers)
+        .collect();
+    let holds = |(lo, hi): (i64, i64), v: i64| (lo..=hi).contains(&v);
+    let clear = |x: Nm, y: Nm| {
+        let (dx, dy) = (x - like.x, y - like.y);
+        let r = Rect {
+            x0: like.covers.x0 + dx,
+            y0: like.covers.y0 + dy,
+            x1: like.covers.x1 + dx,
+            y1: like.covers.y1 + dy,
+        };
+        holds(like.across, x) && holds(like.down, y) && !own.iter().any(|o| o.touches(&r))
+    };
+    let size_near = |x: Nm, y: Nm| {
+        let near = kept.iter().map(|(s, _)| *s).filter(|s| plain(s));
+        near.min_by_key(|s| (s.x - x).abs().max((s.y - y).abs()))?
+            .size
+    };
+    let mut order: BTreeMap<Nm, Vec<i64>> = BTreeMap::new();
+    for j in more_rows.0..=more_rows.1 {
+        order.entry(down.at(j).abs()).or_default().push(j);
+    }
+    let mut next: Vec<Spot> = kept.iter().map(|(s, _)| (*s).clone()).collect();
+    for level in order.into_values() {
+        let pairs = level
+            .into_iter()
+            .flat_map(|j| (more_cols.0..=more_cols.1).map(move |i| (i, j)));
+        let mut new: Vec<Spot> = pairs
+            .filter(|(i, j)| !(holds(cols, *i) && holds(rows, *j)))
+            .map(|(i, j)| (across.at(i), down.at(j)))
+            .filter(|(x, y)| clear(*x, *y))
+            .take(MOST_SPOTS + 1)
+            .map(|(x, y)| usual(x, y, size_near(x, y)))
+            .collect();
+        if next.len() + new.len() > MOST_SPOTS {
+            break;
+        }
+        next.append(&mut new);
+    }
+    if spots.is_sorted_by_key(|s| (s.y, s.x)) {
+        next.sort_by_key(|s| (s.y, s.x));
+    }
+    cfg.layout.spots = next;
 }
 
 pub fn to_middle(cfg: &mut Config, n: usize) -> Result<(), String> {

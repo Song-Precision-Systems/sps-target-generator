@@ -371,6 +371,11 @@ impl Session {
             return Ok(());
         }
         let before = std::mem::replace(&mut self.config, next);
+        let (old, new) = (&before.layout.spots, &self.config.layout.spots);
+        if let Some(s) = old.get(self.spot).filter(|_| old.len() != new.len()) {
+            let same = new.iter().position(|n| (n.x, n.y) == (s.x, s.y));
+            self.spot = same.unwrap_or(self.spot);
+        }
         if !more {
             self.undo.push(before);
             if self.undo.len() > 200 {

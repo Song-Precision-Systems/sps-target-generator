@@ -107,7 +107,7 @@ export function TargetPane() {
       </Section>
       {group(view.title, all.filter((f) => !aim(f) && !middle(f) && !looks(f) && !zeroing(f)))}
       {group("Aim Point", all.filter(aim))}
-      {group("Center Aim Point", all.filter(middle))}
+      {group("Center Aim Point", [...all.filter(middle), ...(view.hand?.middle ?? [])])}
       {group("Zeroing", all.filter(zeroing))}
       {group("Text and Ink", all.filter(looks))}
     </>

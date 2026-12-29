@@ -630,6 +630,31 @@ pub fn spot(cfg: &Config, count: &Count, n: usize) -> Vec<Field> {
     with_sliders(cfg, &all, list, count)
 }
 
+pub fn middle(cfg: &Config, count: &Count) -> Vec<Field> {
+    let l = &cfg.layout;
+    let at = |place| l.spots.iter().position(|s| (s.x, s.y) == place);
+    let moved = || (!l.auto_centre).then(|| at((l.offset_x, l.offset_y)));
+    let Some(n) = at((0, 0)).or_else(|| moved().flatten()) else {
+        return Vec::new();
+    };
+    let shape = l.spots[n].shape.unwrap_or(cfg.aim.shape);
+    let all = json_of(cfg);
+    let list = style_specs(cfg.style)
+        .iter()
+        .filter_map(|s| Some((s, s.id.strip_prefix("/aim/centre/")?)))
+        .filter(|(_, part)| match *part {
+            "size" => shape != AimShape::None,
+            "line" => !matches!(shape, AimShape::Dot | AimShape::None),
+            _ => true,
+        })
+        .map(|(s, part)| Field {
+            help: help::field(s.id),
+            ..field(cfg, &all, s, format!("/layout/spots/{n}/{part}"))
+        })
+        .collect();
+    with_sliders(cfg, &all, list, count)
+}
+
 pub struct Panels {
     pub units: Vec<Field>,
     pub grid: Vec<Field>,
@@ -898,6 +923,8 @@ fn keep_sheets(cfg: &mut Config, before: (Option<i64>, Option<i64>)) {
 
 fn put(cfg: &mut Config, id: &str, v: Value, mut all: Value) -> Result<(), String> {
     let was_on = cfg.tile.on;
+    let sizes = id.starts_with("/paper/") || id.starts_with("/tile/") || id == "/sheet/crop_marks";
+    let placed = (sizes && cfg.by_hand()).then(|| page::count(cfg));
     let moves = id.starts_with("/paper/") || matches!(id, "/tile/overlap" | "/sheet/crop_marks");
     let kept = (was_on && moves).then(|| {
         let (across, down) = page::tile_fits(cfg);
@@ -932,6 +959,9 @@ fn put(cfg: &mut Config, id: &str, v: Value, mut all: Value) -> Result<(), Strin
             down.nearest(cfg.tile.height),
         );
         keep_sheets(cfg, (Some(near.0), Some(near.1)));
+    }
+    if let Some(placed) = placed {
+        hand::refill(cfg, &placed);
     }
     Ok(())
 }

@@ -597,6 +597,89 @@ fn the_header_keeps_its_margins_at_any_tiled_size() {
 }
 
 #[test]
+fn aim_points_measure_true_across_the_joins() {
+    use core_engine::fields::set;
+    use core_engine::page::tile_fits;
+    for (paper, length) in [("letter", "in"), ("a4", "mm")] {
+        for (nx, ny) in [(2, 1), (2, 3), (3, 2), (4, 4)] {
+            for (middle, by_hand) in [(2 * IN, false), (5 * IN, false), (5 * IN, true)] {
+                let mut c = Config::default();
+                for (id, v) in [
+                    ("/units/length", length),
+                    ("/paper/size", paper),
+                    ("/tile/on", "true"),
+                ] {
+                    set(&mut c, id, v).unwrap();
+                }
+                let (across, down) = tile_fits(&c);
+                (c.tile.width, c.tile.height) = (across.size(nx), down.size(ny));
+                c.aim.centre.shape = Some(AimShape::Ring);
+                c.aim.centre.size = Some(Size::nm(middle));
+                if by_hand {
+                    set(&mut c, "/layout/custom", "true").unwrap();
+                }
+                c.aim.dot = Size::nm(0);
+                let name = format!("{paper} {nx} x {ny} {middle} {by_hand}");
+                let whole = core_engine::sheet::build_joined(&c, "", 0);
+                assert!(
+                    whole.count.short.is_none(),
+                    "{name}: {:?}",
+                    whole.count.short
+                );
+                let pages = build(&c, "").pages;
+                assert_eq!(pages.len() as i64, nx * ny, "{name}");
+                let mut aims = HashSet::new();
+                let mut lines = HashSet::new();
+                for (n, page) in (0..).zip(&pages) {
+                    let g = &page.groups[0];
+                    let window = g.clip.unwrap();
+                    let (dx, dy) = (n % nx * across.step + g.dx, n / nx * down.step + g.dy);
+                    let far = p(
+                        window.x1 + (nx - 1) * across.step,
+                        window.y1 + (ny - 1) * down.step,
+                    );
+                    for item in &g.items {
+                        let b = item.bounds();
+                        let at = (b.x0 + dx, b.y0 + dy, b.x1 + dx, b.y1 + dy);
+                        if item.role == Role::Aim {
+                            aims.insert(at);
+                            assert!(at.0 >= window.x0 && at.1 >= window.y0, "{name}");
+                            assert!(at.2 <= far.x && at.3 <= far.y, "{name}");
+                        }
+                        if matches!(item.role, Role::GridSquare | Role::GridMajor) && b.w() == 0 {
+                            lines.insert(at.0);
+                        }
+                    }
+                }
+                let joined = &whole.scene.groups[0];
+                let (dx, dy) = (joined.dx, joined.dy);
+                let drawn = joined.items.iter().filter(|i| i.role == Role::Aim);
+                let same: HashSet<_> = drawn
+                    .map(Item::bounds)
+                    .map(|b| (b.x0 + dx, b.y0 + dy, b.x1 + dx, b.y1 + dy))
+                    .collect();
+                assert_eq!(aims, same, "{name}");
+                assert_eq!(aims.len(), whole.count.targets.len(), "{name}");
+                let big: Vec<_> = aims.iter().filter(|a| a.2 - a.0 == middle).collect();
+                assert!(big.len() == 1 && big[0].3 - big[0].1 == middle, "{name}");
+                let centre = (big[0].0 + big[0].2) / 2;
+                let apart = whole.count.targets.windows(2).map(|w| w[1].x - w[0].x);
+                let pitch = apart.filter(|d| *d > 0).min().unwrap();
+                for a in aims.iter().filter(|a| *a != big[0]) {
+                    assert_eq!((a.2 - a.0, a.3 - a.1), (IN, IN), "{name}");
+                    assert_eq!(((a.0 + a.2) / 2 - centre) % pitch, 0, "{name}");
+                }
+                let mut lines: Vec<Nm> = lines.into_iter().collect();
+                lines.sort_unstable();
+                let square = c.grid.square.at(c.distance);
+                let inner = &lines[1..lines.len() - 1];
+                assert!(inner.windows(2).all(|w| w[1] - w[0] == square), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
 fn tiled_sizes_stay_on_whole_sheets() {
     use core_engine::fields::{set, slide};
     use core_engine::page::tiled;
