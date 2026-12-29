@@ -189,8 +189,8 @@ pub fn field(id: &str) -> &'static str {
         "/sheet/crop_marks" => "Adds corner marks that show where to trim.",
 
         "/tile/on" => "Splits one large target across several sheets that you tape together.",
-        "/tile/width" => "Width of the finished target.",
-        "/tile/height" => "Height of the finished target.",
+        "/tile/width" => "Width of the finished target. The slider stops at whole sheets.",
+        "/tile/height" => "Height of the finished target. The slider stops at whole sheets.",
         "/tile/overlap" => "How much neighboring sheets share, so there is room to tape them.",
         "/tile/marks" => "Prints marks for lining the sheets up.",
 

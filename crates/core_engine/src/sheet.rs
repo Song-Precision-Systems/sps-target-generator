@@ -2,7 +2,7 @@ use crate::calibration;
 use crate::ink;
 use crate::model::{Config, Style};
 use crate::page;
-use crate::scene::Scene;
+use crate::scene::{Rect, Scene};
 use crate::targets::Count;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,20 +52,37 @@ pub struct Page {
     pub index: usize,
     pub total: usize,
     pub count: Count,
+    pub joined: Vec<Rect>,
 }
 
 pub fn build_page(cfg: &Config, today: &str, page: usize) -> Page {
+    shown(cfg, today, page, false)
+}
+
+pub fn build_joined(cfg: &Config, today: &str, page: usize) -> Page {
+    shown(cfg, today, page, true)
+}
+
+fn shown(cfg: &Config, today: &str, page: usize, join: bool) -> Page {
     let mut cfg = cfg.clone();
     cfg.clean();
-    let each = page::per_sheet(&cfg);
+    let (across, down) = page::tiled(&cfg);
+    let each = across * down;
     let total = ladder_sheets(&cfg) * each;
-    let index = i64::try_from(page).unwrap_or(i64::MAX).min(total - 1);
+    let mut index = i64::try_from(page).unwrap_or(i64::MAX).min(total - 1);
     let ladder = index / each;
-    let (mut scenes, mut count) = page::pages(&cfg, today, ladder, Some(index % each));
+    let (mut scene, mut count, joined);
+    if join && each > 1 {
+        index = ladder * each;
+        let all = page::joined(&cfg, today, ladder);
+        (scene, count, joined) = (all.scene, all.count, all.sheets);
+    } else {
+        let (mut scenes, n) = page::pages(&cfg, today, ladder, Some(index % each));
+        (scene, count, joined) = (scenes.remove(0), n, Vec::new());
+    }
     if ladder > 0 {
         count = page::count(&cfg);
     }
-    let mut scene = scenes.remove(0);
     if cfg.export.save_ink {
         ink::save(&mut scene);
     }
@@ -74,5 +91,6 @@ pub fn build_page(cfg: &Config, today: &str, page: usize) -> Page {
         index: index as usize,
         total: total as usize,
         count,
+        joined,
     }
 }

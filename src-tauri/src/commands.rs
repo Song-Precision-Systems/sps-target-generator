@@ -127,7 +127,7 @@ pub fn history(s: Shared, back: bool) -> Reply<View> {
 }
 
 #[tauri::command]
-pub fn show_page(s: Shared, page: usize) -> Reply<View> {
+pub fn show_page(s: Shared, page: Option<usize>) -> Reply<View> {
     then(&s, |s| {
         s.show_page(page);
         Ok(())

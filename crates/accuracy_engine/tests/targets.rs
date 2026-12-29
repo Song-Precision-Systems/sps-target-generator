@@ -478,8 +478,6 @@ fn tiles_line_up() {
             assert_eq!(b.centre().x + g.dx, s.w / 2);
             seen.insert(b.y0);
         }
-        assert!(s.groups[2].items.iter().all(|i| page.contains(&i.bounds())));
-        assert_eq!(scale_bar(s, Role::ScaleIn).0, IN);
         let marks: Vec<Nm> = s
             .role(Role::Align)
             .iter()
@@ -498,6 +496,105 @@ fn tiles_line_up() {
         hi - lo,
         tick.offset(30, c.distance) - tick.offset(1, c.distance)
     );
+}
+
+#[test]
+fn nothing_sits_between_joined_sheets() {
+    use core_engine::fields::{set, slide};
+    use core_engine::{page, sheet};
+    for style in [Style::SightIn, Style::AimGrid, Style::Blank] {
+        for paper in ["letter", "a4", "a3"] {
+            for (overlap, margin) in [("0.5 in", "0.5 in"), ("0", "0.25 in"), ("20 mm", "0")] {
+                let mut c = Config::with_style(style);
+                for (id, v) in [
+                    ("/paper/size", paper),
+                    ("/paper/margin", margin),
+                    ("/tile/overlap", overlap),
+                    ("/tile/on", "true"),
+                ] {
+                    set(&mut c, id, v).unwrap();
+                }
+                slide(&mut c, "/tile/width", 3).unwrap();
+                slide(&mut c, "/tile/height", 2).unwrap();
+                let name = format!("{style:?} {paper} {overlap} {margin}");
+                assert_eq!(page::tiled(&c), (3, 2), "{name}");
+                let (across, down) = page::tile_fits(&c);
+                assert!((across.over - c.tile.overlap).abs() <= 2, "{name}");
+                assert!((down.over - c.tile.overlap).abs() <= 2, "{name}");
+                let pages = build(&c, "").pages;
+                let whole = sheet::build_joined(&c, "", 0);
+                assert_eq!((pages.len(), whole.joined.len()), (6, 6), "{name}");
+                let bars = |s: &Scene| s.role(Role::ScaleIn).len();
+                assert!(pages[..3].iter().all(|s| bars(s) == 0), "{name}");
+                assert!(bars(&pages[3]) > 0 && bars(&whole.scene) > 0, "{name}");
+                for (n, s) in pages.iter().enumerate() {
+                    let window = s.groups[0].clip.unwrap();
+                    let area = margins(&c);
+                    assert_eq!((window.x0, window.x1), (area.x0, area.x1), "{name}");
+                    assert_eq!(window.y0, area.y0, "{name}");
+                    assert!(area.y1 - window.y1 <= 1, "{name}");
+                    let paper = Rect {
+                        x0: 0,
+                        y0: 0,
+                        x1: s.w,
+                        y1: s.h,
+                    };
+                    for i in &s.groups[2].items {
+                        assert!(i.bounds().y0 > window.y1, "{name}: {n}");
+                        assert!(paper.contains(&i.bounds()), "{name}: {n}");
+                    }
+                    let grid = s.grid_box().unwrap();
+                    assert_eq!((grid.x0, grid.x1), (window.x0, window.x1), "{name}: {n}");
+                    if n < 3 {
+                        assert_eq!(grid.y1, window.y1, "{name}: {n}");
+                    } else {
+                        assert_eq!(grid.y0, window.y0, "{name}: {n}");
+                    }
+                    let (g, w) = (&s.groups[0], &whole.scene.groups[0]);
+                    let at = whole.joined[n];
+                    assert_eq!(
+                        (at.x0 - window.x0, at.y0 - window.y0),
+                        (w.dx - g.dx, w.dy - g.dy),
+                        "{name}: {n}"
+                    );
+                }
+                let last = whole.joined[5];
+                assert_eq!((last.x1, last.y1), (whole.scene.w, whole.scene.h), "{name}");
+                assert!((whole.scene.w - c.tile.width).abs() <= 1, "{name}");
+                assert!((whole.scene.h - c.tile.height).abs() <= 1, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn tiled_sizes_stay_on_whole_sheets() {
+    use core_engine::fields::{set, slide};
+    use core_engine::page::tiled;
+    let mut c = Config::default();
+    set(&mut c, "/tile/on", "true").unwrap();
+    assert_eq!((c.tile.width, c.tile.height), (29 * IN / 2, 39 * IN / 2));
+    assert_eq!(tiled(&c), (2, 2));
+    for (id, v) in [
+        ("/tile/overlap", "0.25 in"),
+        ("/paper/orientation", "landscape"),
+        ("/paper/margin", "0.3 in"),
+        ("/sheet/crop_marks", "true"),
+        ("/paper/size", "a4"),
+    ] {
+        set(&mut c, id, v).unwrap();
+        assert_eq!(tiled(&c), (2, 2), "{id}");
+        let joined = core_engine::sheet::build_joined(&c, "", 0).scene;
+        assert!((joined.w - c.tile.width).abs() <= 1, "{id}");
+        assert!((joined.h - c.tile.height).abs() <= 1, "{id}");
+    }
+    for n in 1..=8 {
+        slide(&mut c, "/tile/width", n).unwrap();
+        assert_eq!(tiled(&c), (n, 2));
+    }
+    set(&mut c, "/tile/width", "20 in").unwrap();
+    set(&mut c, "/tile/overlap", "0.5 in").unwrap();
+    assert_eq!(c.tile.width, 20 * IN);
 }
 
 #[test]

@@ -6,6 +6,7 @@ export interface Slide {
   min: number;
   max: number;
   at: number;
+  sheets: boolean;
 }
 
 export interface Field {
@@ -46,6 +47,7 @@ export interface View {
   svg: string;
   page: number;
   pages: number;
+  tiles: { across: number; down: number; sheets: [number, number, number, number][] } | null;
   paper_size: [number, number];
   grid_box: [number, number, number, number];
   length_unit: LengthUnit;
@@ -95,7 +97,7 @@ export interface Changes {
   change_target: { target: number; act: "edit" | "duplicate" | "center" | "delete" };
   reorder: { from: string; to: string };
   history: { back: boolean };
-  show_page: { page: number };
+  show_page: { page: number | null };
   new_target: undefined;
   reset: undefined;
   load_preset: { name: string };

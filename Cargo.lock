@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "accuracy_engine"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "core_engine",
  "export_engine",
@@ -641,7 +641,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "core_engine"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "proptest",
  "serde",
@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "export_engine"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "core_engine",
  "pdf-writer",
@@ -3612,7 +3612,7 @@ dependencies = [
 
 [[package]]
 name = "sps-target-generator"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "chrono",
  "core_engine",
@@ -3631,7 +3631,7 @@ dependencies = [
 
 [[package]]
 name = "sps_cli"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "core_engine",
  "export_engine",

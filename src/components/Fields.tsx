@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Field as Line, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field";
@@ -245,7 +246,7 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
   const next = useRef<number | null>(null);
   const busy = useRef(false);
   const done = useRef(true);
-  const { min, max, at } = held ?? slide;
+  const { min, max, at, sheets } = held ?? slide;
 
   const settle = () => {
     if (done.current && !busy.current && next.current === null) setHeld(null);
@@ -262,7 +263,7 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
     busy.current = false;
     settle();
   };
-  return (
+  const slider = (
     <ValueSlider
       label={field.label}
       text={field.value}
@@ -275,7 +276,7 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
         last.current = now;
         done.current = false;
         next.current = to;
-        setHeld({ min, max, at: to });
+        setHeld({ min, max, at: to, sheets });
         void send();
       }}
       onDone={() => {
@@ -283,6 +284,26 @@ const Slide = memo(function Slide({ field, slide }: { field: Field; slide: Slide
         settle();
       }}
     />
+  );
+  if (!sheets) return slider;
+  const stops = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  return (
+    <>
+      {slider}
+      <div aria-hidden className="mt-1.5 flex h-4 justify-between px-1.5 text-[0.625rem]/4 tabular-nums">
+        {stops.map((n) => (
+          <span
+            key={n}
+            className={cn(
+              "flex w-0 justify-center",
+              Math.abs(at - n) < 1e-6 ? "font-medium text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {n}
+          </span>
+        ))}
+      </div>
+    </>
   );
 });
 

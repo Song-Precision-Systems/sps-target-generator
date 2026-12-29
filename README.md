@@ -34,7 +34,7 @@ There are eleven styles. Each name links to a sample PDF.
 - **Grid and Aim Points:** square size, line style, thickness, color, shape and center dot. The center aim point can look different from the ones around it. The grid can fill the width exactly or end on whole squares, and the size of its small squares is always shown.
 - **Zeroing Dot:** an estimate of where to hit up close for a zero farther out, from your scope height and muzzle velocity. Confirm the zero at its real distance.
 - **Paper:** Letter, Legal, Tabloid, A4, A3 or a custom size.
-- **Large Targets:** one target split across several sheets to tape together, up to 10 ft on a side, with overlap and alignment marks.
+- **Large Targets:** one target split across several sheets to tape together, up to 10 ft on a side, with overlap and alignment marks. Nothing prints between the sheets where they join.
 - **Save Ink:** prints and saves sheets with about 8 to 21% less ink, depending on the target. It leaves tiny gaps inside solid shapes, thick lines and grid lines. Sizes, edges and colors stay the same.
 - **Data Card:** boxes for the date, distance, conditions, rifle, cartridge, reloading data and notes, printed under the target.
 - **Presets:** save a target with all of its settings and load it again later.

@@ -1,5 +1,5 @@
 use crate::model::{ChargeUnit, Config, Style, LARGEST, MOST_ROWS};
-use crate::page;
+use crate::page::{self, Fit};
 use crate::place::wt;
 use crate::targets::{Count, Target};
 use crate::units::{scaled, AngleUnit, DistanceUnit, LengthUnit, Nm, Size, CM, IN, MM, YD};
@@ -12,6 +12,7 @@ pub struct Slide {
     pub min: i64,
     pub max: i64,
     pub at: f64,
+    pub sheets: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -20,6 +21,8 @@ pub struct Slider {
     div: i64,
     min: i64,
     max: i64,
+    from: i64,
+    sheets: bool,
 }
 
 fn div_up(a: i128, b: i128) -> i64 {
@@ -52,8 +55,23 @@ impl Slider {
             div,
             min: div_up(wide(lo), i128::from(unit)),
             max: -div_up(-wide(hi), i128::from(unit)),
+            from: 0,
+            sheets: false,
         };
         (s.min < s.max).then_some(s)
+    }
+
+    fn whole_sheets(fit: Fit) -> Option<Self> {
+        let (min, max) = fit.range();
+        let s = Self {
+            unit: fit.step,
+            div: 1,
+            min,
+            max,
+            from: fit.over,
+            sheets: true,
+        };
+        (min < max).then_some(s)
     }
 
     fn up_to(lo: i64, hi: i64, now: i64, step: i64) -> Option<Self> {
@@ -61,15 +79,16 @@ impl Slider {
     }
 
     pub fn value(&self, k: i64) -> i64 {
-        scaled(k.clamp(self.min, self.max), self.unit, self.div)
+        self.from + scaled(k.clamp(self.min, self.max), self.unit, self.div)
     }
 
     pub fn show(&self, raw: i64) -> Slide {
-        let at = raw as f64 * self.div as f64 / self.unit as f64;
+        let at = (raw - self.from) as f64 * self.div as f64 / self.unit as f64;
         Slide {
             min: self.min,
             max: self.max,
             at: at.clamp(self.min as f64, self.max as f64),
+            sheets: self.sheets,
         }
     }
 }
@@ -342,7 +361,8 @@ pub fn length(cfg: &Config, id: &str, now: Nm) -> Option<Slider> {
         "/paper/width" | "/paper/height" => {
             Slider::up_to(3 * IN, LARGEST, now, pick(IN / 4, 5 * MM))
         }
-        "/tile/width" | "/tile/height" => Slider::up_to(3 * IN, LARGEST, now, pick(IN / 2, CM)),
+        "/tile/width" => Slider::whole_sheets(page::tile_fits(cfg).0),
+        "/tile/height" => Slider::whole_sheets(page::tile_fits(cfg).1),
         "/tile/overlap" => Slider::between(0, IN, step, 1),
         "/card/row_height" => Slider::up_to(IN / 5, 2 * IN, now, step),
         "/card/notes_height" => Slider::up_to(IN / 5, 12 * IN, now, step),

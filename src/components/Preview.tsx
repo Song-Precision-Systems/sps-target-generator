@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import {
-  ChevronLeft, ChevronRight, createLucideIcon, Maximize, Minus, Plus, Redo2, Ruler as RulerIcon, Undo2,
+  ChevronLeft, ChevronRight, createLucideIcon, LayoutGrid, Maximize, Minus, Plus, Redo2, Ruler as RulerIcon, Undo2,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { host, type Changes, type LengthUnit, type View } from "../lib/api";
 import { fadeIn, glide, still } from "../lib/motion";
-import { useApp } from "../lib/store";
+import { useActions, useApp } from "../lib/store";
 import { clampZoom, useZoom } from "../lib/zoom";
 import { IconButton } from "./Controls";
 
@@ -247,16 +247,45 @@ function Toolbar() {
 const Pages = memo(function Pages() {
   const { view, act } = useApp();
   if (view.pages < 2) return null;
-  const go = (by: number) => void act("show_page", { page: view.page + by });
-  const last = view.page + 1 >= view.pages;
+  const { tiles } = view;
+  const each = tiles ? tiles.across * tiles.down : 1;
+  const all = !!tiles?.sheets.length;
+  const show = (page: number | null) => void act("show_page", { page });
+  const first = view.page % each === 0;
+  const last = !all && view.page + 1 >= view.pages;
   return (
     <span className="flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
-      <IconButton icon={ChevronLeft} name="Previous Sheet" disabled={!view.svg || view.page === 0} onClick={() => go(-1)} />
-      <span>
-        <span className="@max-[520px]:hidden">Sheet </span>
-        {view.page + 1} / {view.pages}
-      </span>
-      <IconButton icon={ChevronRight} name="Next Sheet" disabled={!view.svg || last} onClick={() => go(1)} />
+      {tiles && (
+        <IconButton
+          icon={LayoutGrid}
+          name="All Sheets"
+          pressed={all}
+          onClick={() => show(all ? view.page : null)}
+        />
+      )}
+      <IconButton
+        icon={ChevronLeft}
+        name="Previous Sheet"
+        disabled={!view.svg || all || (!tiles && view.page === 0)}
+        onClick={() => show(tiles && first ? null : view.page - 1)}
+      />
+      {all ? (
+        <span>
+          <span className="@max-[520px]:hidden">All </span>
+          {each} Sheets
+        </span>
+      ) : (
+        <span>
+          <span className="@max-[520px]:hidden">Sheet </span>
+          {view.page + 1} / {view.pages}
+        </span>
+      )}
+      <IconButton
+        icon={ChevronRight}
+        name="Next Sheet"
+        disabled={!view.svg || last}
+        onClick={() => show(all ? view.page : view.page + 1)}
+      />
     </span>
   );
 });
@@ -271,6 +300,51 @@ const Picked = memo(function Picked({ box, w, h }: { box: View["covers"][number]
         className="absolute outline-2 outline-offset-2 outline-neutral-900 outline-dashed"
         style={{ left: at(x0, w), top: at(y0, h), width: at(x1 - x0, w), height: at(y1 - y0, h) }}
       />
+    </div>
+  );
+});
+
+const Joins = memo(function Joins({ tiles, page, scale }: {
+  tiles: NonNullable<View["tiles"]>;
+  page: number;
+  scale: number;
+}) {
+  const { act } = useActions();
+  const { across, sheets } = tiles;
+  const at = (v: number) => Math.round(v * scale);
+  const seam = "absolute border-dashed border-neutral-900/50 bg-neutral-900/10";
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {sheets.slice(1, across).map((s, i) => (
+        <div
+          key={`across ${i}`}
+          className={cn(seam, "inset-y-0 border-x")}
+          style={{ left: at(s[0]), width: at(sheets[i]![2]) - at(s[0]) }}
+        />
+      ))}
+      {sheets
+        .filter((_, i) => i >= across && i % across === 0)
+        .map((s, i) => (
+          <div
+            key={`down ${i}`}
+            className={cn(seam, "inset-x-0 border-y")}
+            style={{ top: at(s[1]), height: at(sheets[i * across]![3]) - at(s[1]) }}
+          />
+        ))}
+      {sheets.map((s, i) => (
+        <button
+          key={i}
+          type="button"
+          tabIndex={-1}
+          aria-label={`Show Sheet ${i + 1}`}
+          className="pointer-events-auto absolute flex h-5 min-w-5 -translate-x-1/2 cursor-pointer items-center justify-center rounded-md bg-neutral-900 px-1.5 text-xs text-neutral-50 tabular-nums hover:bg-neutral-700"
+          style={{ left: at((s[0] + s[2]) / 2), top: at(s[1]) + 4 }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => void act("show_page", { page: page + i })}
+        >
+          {i + 1}
+        </button>
+      ))}
     </div>
   );
 });
@@ -352,6 +426,7 @@ const InfoBar = memo(function InfoBar() {
   const paper = view.paper.find((f) => f.id === "/paper/size");
   const label = paper?.options.find(([value]) => value === paper.value)?.[1] ?? "";
   const name = label.replace(/ [\d.]+ \u00d7.*/, "");
+  const joined = view.tiles?.sheets.length ? view.tiles : null;
   const size = view.paper_size.map((v) => +(v * PER_INCH[view.length_unit]).toFixed(2));
   return (
     <footer className="line-t grid h-7 shrink-0 grid-cols-[1fr_auto_1fr] items-center overflow-hidden bg-sidebar px-[7px] whitespace-nowrap">
@@ -360,7 +435,8 @@ const InfoBar = memo(function InfoBar() {
           <span>
             {name}
             <span className="@max-[560px]:hidden">
-              , {size.join(" \u00d7 ")} {view.length_unit}
+              , {joined && `${joined.across} \u00d7 ${joined.down} Sheets, `}
+              {size.join(" \u00d7 ")} {view.length_unit}
             </span>
           </span>
         </Info>
@@ -679,6 +755,7 @@ export function Preview() {
                 {section === "layout" && view.hand && view.hand.total > 0 && (
                   <Picked box={view.covers[view.hand.picked] ?? null} w={w} h={h} />
                 )}
+                {view.tiles && <Joins tiles={view.tiles} page={view.page} scale={pw / w} />}
                 <Hover report={point} scale={pw / w} />
                 {ruler > 0 && (
                   <>

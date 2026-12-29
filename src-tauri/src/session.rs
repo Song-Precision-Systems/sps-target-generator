@@ -5,6 +5,7 @@ use core_engine::fields::{self, Field};
 use core_engine::hand::{self, Hand};
 use core_engine::help;
 use core_engine::model::{Config, Export, FieldId, Style, Units, MOST_SPOTS};
+use core_engine::page;
 use core_engine::scene::Rect;
 use core_engine::sheet::{self, Shown};
 use core_engine::units::{fmt_distance, AngleUnit, Size, IN, YD};
@@ -130,7 +131,7 @@ pub fn built_in() -> Vec<Preset> {
             c.options.tall.range = 30;
             c.tile.on = true;
             c.tile.width = 15 * IN / 2;
-            c.tile.height = 36 * IN;
+            c.tile.height = 77 * IN / 2;
         }),
     ]
 }
@@ -166,6 +167,7 @@ pub struct Session {
     pub moved: bool,
     presets: Vec<Preset>,
     page: usize,
+    one_sheet: bool,
     spot: usize,
     convert: Option<Size>,
     undo: Vec<Config>,
@@ -203,6 +205,13 @@ pub struct Part {
 }
 
 #[derive(Serialize)]
+pub struct Tiles {
+    across: i64,
+    down: i64,
+    sheets: Vec<[f64; 4]>,
+}
+
+#[derive(Serialize)]
 pub struct View {
     version: &'static str,
     style: String,
@@ -219,6 +228,7 @@ pub struct View {
     svg: String,
     page: usize,
     pages: usize,
+    tiles: Option<Tiles>,
     paper_size: [f64; 2],
     grid_box: [f64; 4],
     length_unit: String,
@@ -420,8 +430,9 @@ impl Session {
         Ok(())
     }
 
-    pub fn show_page(&mut self, page: usize) {
-        self.page = page;
+    pub fn show_page(&mut self, page: Option<usize>) {
+        self.one_sheet = page.is_some();
+        self.page = page.unwrap_or(self.page);
     }
 
     pub fn pick_target(&mut self, n: usize) {
@@ -625,10 +636,16 @@ impl Session {
     pub fn view(&mut self) -> View {
         let notice = self.notice.take();
         let c = &self.config;
-        let shown = sheet::build_page(c, &today(), self.page);
+        let (across, down) = page::tiled(c);
+        self.one_sheet &= across * down > 1;
+        let build = match self.one_sheet {
+            true => sheet::build_page,
+            false => sheet::build_joined,
+        };
+        let shown = build(c, &today(), self.page);
         self.page = shown.index;
         let svg = shown.scene.to_svg();
-        let (w, h) = c.paper.dims();
+        let (w, h) = (shown.scene.w, shown.scene.h);
         let m = c.paper.margin;
         let grid = shown.scene.grid_box().unwrap_or(Rect {
             x0: m,
@@ -703,6 +720,15 @@ impl Session {
             svg,
             page: self.page,
             pages: shown.total,
+            tiles: (across * down > 1).then(|| Tiles {
+                across,
+                down,
+                sheets: shown
+                    .joined
+                    .iter()
+                    .map(|r| [r.x0, r.y0, r.x1, r.y1].map(inch))
+                    .collect(),
+            }),
             paper_size: [inch(w), inch(h)],
             grid_box: [grid.x0, grid.y0, grid.x1, grid.y1].map(inch),
             length_unit: c.units.length.label().into(),

@@ -16,7 +16,7 @@ interface Zoom extends Moves {
 const Context = createContext<Zoom | null>(null);
 const MovesContext = createContext<Moves | null>(null);
 
-export const clampZoom = (v: number) => Math.min(8, Math.max(0.1, v));
+export const clampZoom = (v: number) => Math.min(8, Math.max(0.03, v));
 
 export function ZoomProvider({ children }: { children: ReactNode }) {
   const [value, set] = useState(1);

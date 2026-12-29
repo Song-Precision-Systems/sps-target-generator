@@ -1,7 +1,7 @@
 use crate::card;
 use crate::fields::{small_note, square_note};
 use crate::grid;
-use crate::model::{Config, FieldId, GridStyle};
+use crate::model::{Config, FieldId, GridStyle, LARGEST};
 use crate::parts::Part;
 use crate::place::wt;
 use crate::scene::{p, Anchor, Canvas, Group, Item, Rect, Role, Scene};
@@ -16,6 +16,7 @@ const CARD_GAP: Nm = IN / 5;
 const FOOTER_LINE: Nm = IN * 3 / 10;
 const CROP: Nm = IN / 5;
 const MOST_TILES: i64 = 20;
+const SHEET_NAME: Nm = IN * 3 / 16;
 
 fn inside(cfg: &Config, marks: &mut Canvas) -> Rect {
     let (w, h) = cfg.paper.dims();
@@ -46,8 +47,8 @@ fn counted(cfg: &Config, want: Want) -> Count {
         body = Tiling::new(cfg, body).all;
     } else {
         body = grid::snug(cfg, body);
-        body.y1 -= Footer::new(cfg, body, "").height();
     }
+    body.y1 -= Footer::new(cfg, body).height();
     targets::count(cfg, share_out(cfg, body).0, want)
 }
 
@@ -59,12 +60,15 @@ pub fn pages(cfg: &Config, today: &str, ladder: i64, only: Option<i64>) -> (Vec<
         return tiles(cfg, today, (ladder, only), body, &marks);
     }
     body = grid::snug(cfg, body);
-    let foot = Footer::new(cfg, body, "");
-    let mut cv = marks;
-    foot.draw(&mut cv, cfg, body);
-    body.y1 -= foot.height();
-    let count = compose(&mut cv, cfg, body, today, ladder);
-    (vec![Scene::drawn(w, h, cv)], count)
+    let count = with_footer(&mut marks, cfg, body, today, ladder);
+    (vec![Scene::drawn(w, h, marks)], count)
+}
+
+fn with_footer(cv: &mut Canvas, cfg: &Config, mut r: Rect, today: &str, ladder: i64) -> Count {
+    let foot = Footer::new(cfg, r);
+    foot.draw(cv, cfg, r);
+    r.y1 -= foot.height();
+    compose(cv, cfg, r, today, ladder)
 }
 
 pub fn grid_width(cfg: &Config) -> Nm {
@@ -75,12 +79,46 @@ pub fn grid_width(cfg: &Config) -> Nm {
     }
 }
 
-pub fn per_sheet(cfg: &Config) -> i64 {
+pub fn tiled(cfg: &Config) -> (i64, i64) {
     if !cfg.tile.on {
-        return 1;
+        return (1, 1);
     }
     let t = Tiling::new(cfg, inside(cfg, &mut Canvas::new(&cfg.ink)));
-    t.across.count * t.down.count
+    (t.across.count, t.down.count)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    pub step: Nm,
+    pub over: Nm,
+}
+
+impl Fit {
+    pub fn size(self, sheets: i64) -> Nm {
+        sheets * self.step + self.over
+    }
+    pub fn range(self) -> (i64, i64) {
+        let least = (3 * IN - self.over + self.step - 1) / self.step;
+        let most = ((LARGEST - self.over) / self.step).min(MOST_TILES);
+        (least.max(1), most.max(1))
+    }
+    pub fn nearest(self, size: Nm) -> i64 {
+        let (least, most) = self.range();
+        ((size - self.over + self.step / 2) / self.step).clamp(least.min(most), most)
+    }
+    pub fn exact(self, size: Nm) -> Option<i64> {
+        let n = self.nearest(size);
+        (self.size(n) / 2 * 2 == size).then_some(n)
+    }
+}
+
+pub fn tile_fits(cfg: &Config) -> (Fit, Fit) {
+    let t = Tiling::new(cfg, inside(cfg, &mut Canvas::new(&cfg.ink)));
+    let fit = |l: &Tiles| Fit {
+        step: l.step,
+        over: l.over,
+    };
+    (fit(&t.across), fit(&t.down))
 }
 
 fn has_header(r: Rect) -> bool {
@@ -198,7 +236,6 @@ struct Footer {
     beside: bool,
     note: String,
     note_size: Nm,
-    note_room: Nm,
     lines: Nm,
 }
 
@@ -206,8 +243,8 @@ const BAR_TEXT: Nm = 9 * PT;
 const SECOND_BAR: Nm = IN * 173 / 100;
 
 impl Footer {
-    fn new(cfg: &Config, body: Rect, sheet: &str) -> Self {
-        let note = Self::note(cfg, sheet);
+    fn new(cfg: &Config, body: Rect) -> Self {
+        let note = cfg.sheet.footer_note.trim().to_uppercase();
         let label = |s| IN / 12 + text::width(Font::Mono, BAR_TEXT, 0, s);
         let both = SECOND_BAR + 25 * MM + label("25 MM");
         let long = 25 * MM + label("25 MM") <= body.w();
@@ -221,7 +258,6 @@ impl Footer {
             beside,
             note,
             note_size: 42 * PT / 5,
-            note_room: 0,
             lines: 0,
         };
         let used = if bars > 0 { both + IN / 5 } else { 0 };
@@ -231,8 +267,8 @@ impl Footer {
             f.note_size -= PT / 2;
         }
         let own_line = bars > 0 && width(&f) > shared;
-        f.note_room = if own_line { body.w() } else { shared };
-        f.note = card::fit(Font::Mono, f.note_size, &f.note, f.note_room);
+        let room = if own_line { body.w() } else { shared };
+        f.note = card::fit(Font::Mono, f.note_size, &f.note, room);
         let bar_lines = match (bars, beside) {
             (0, _) => 0,
             (1, _) | (_, true) => 1,
@@ -250,14 +286,6 @@ impl Footer {
             f.lines = 1;
         }
         f
-    }
-
-    fn note(cfg: &Config, sheet: &str) -> String {
-        let typed = cfg.sheet.footer_note.trim().to_uppercase();
-        match (typed.is_empty(), sheet.is_empty()) {
-            (false, false) => format!("{}. {sheet}", typed.trim_end_matches('.')),
-            _ => typed + sheet,
-        }
     }
 
     fn height(&self) -> Nm {
@@ -375,6 +403,7 @@ fn crop(cv: &mut Canvas, cfg: &Config, r: Rect) -> Rect {
 struct Tiles {
     count: i64,
     step: Nm,
+    over: Nm,
     start: Nm,
 }
 
@@ -388,12 +417,16 @@ impl Tiles {
             ((size - over + step - 1) / step).min(MOST_TILES)
         };
         let start = (size - (count * step + over)) / 2;
-        Self { count, step, start }
+        Self {
+            count,
+            step,
+            over,
+            start,
+        }
     }
 }
 
 struct Tiling {
-    foot: Footer,
     window: Rect,
     across: Tiles,
     down: Tiles,
@@ -403,20 +436,15 @@ struct Tiling {
 
 impl Tiling {
     fn new(cfg: &Config, body: Rect) -> Self {
-        let longest = "SHEET 888/888, ROW 88, COLUMN 88";
-        let foot = Footer::new(cfg, body, longest);
         let window = Rect {
-            y1: body.y0 + (body.h() - foot.height()) / 2 * 2,
+            y1: body.y0 + body.h() / 2 * 2,
             ..body
         };
         let t = &cfg.tile;
         let across = Tiles::new(t.width, window.w(), t.overlap);
         let down = Tiles::new(t.height, window.h(), t.overlap);
-        let whole = |size: Nm, l: &Tiles, page: Nm| size.min(l.count * l.step + page - l.step);
-        let (tw, th) = (
-            whole(t.width, &across, window.w()),
-            whole(t.height, &down, window.h()),
-        );
+        let whole = |size: Nm, l: &Tiles| size.min(l.count * l.step + l.over);
+        let (tw, th) = (whole(t.width, &across), whole(t.height, &down));
         let all = Rect {
             x0: (t.width - tw) / 2,
             y0: (t.height - th) / 2,
@@ -425,7 +453,6 @@ impl Tiling {
         };
         let (all, wide) = (grid::snug(cfg, all), all.w());
         Self {
-            foot,
             window,
             across,
             down,
@@ -444,7 +471,6 @@ fn tiles(
 ) -> (Vec<Scene>, Count) {
     let (w, h) = cfg.paper.dims();
     let Tiling {
-        mut foot,
         window,
         across,
         down,
@@ -452,7 +478,7 @@ fn tiles(
         ..
     } = Tiling::new(cfg, body);
     let mut big = Canvas::new(&cfg.ink);
-    let count = compose(&mut big, cfg, all, today, ladder);
+    let count = with_footer(&mut big, cfg, all, today, ladder);
 
     let total = across.count * down.count;
     let mut out = Vec::new();
@@ -481,37 +507,34 @@ fn tiles(
             };
             let mut seams = Canvas::new(&cfg.ink);
             if cfg.tile.marks {
-                align(&mut seams, cfg, window, &across, &down, (i, j));
+                let ends = [j > 0, j + 1 < down.count];
+                let sides = [i > 0, i + 1 < across.count];
+                align(&mut seams, cfg, window, (&across, &down), (ends, sides));
             }
             let mut around = marks.clone();
-            if !foot.note.is_empty() {
-                let sheet = format!(
-                    "SHEET {}/{total}, ROW {}, COLUMN {}",
-                    j * across.count + i + 1,
-                    j + 1,
-                    i + 1
+            if total > 1 && h - window.y1 >= IN / 4 {
+                around.text(
+                    Role::Label,
+                    p(w / 2, window.y1 + SHEET_NAME),
+                    Anchor::Middle,
+                    Font::Mono,
+                    7 * PT,
+                    0,
+                    &format!(
+                        "SHEET {}/{total}, ROW {}, COLUMN {}",
+                        j * across.count + i + 1,
+                        j + 1,
+                        i + 1
+                    ),
                 );
-                let note = Footer::note(cfg, &sheet);
-                foot.note = card::fit(Font::Mono, foot.note_size, &note, foot.note_room);
             }
-            foot.draw(&mut around, cfg, body);
             let plain = |items, clip| Group {
                 dx: 0,
                 dy: 0,
                 clip,
                 items,
             };
-            let seen = |q: &Part| {
-                let r = Rect {
-                    x0: (q.at.x0 + dx).max(window.x0),
-                    y0: (q.at.y0 + dy).max(window.y0),
-                    x1: (q.at.x1 + dx).min(window.x1),
-                    y1: (q.at.y1 + dy).min(window.y1),
-                };
-                let id = q.id.clone();
-                (r.x0 <= r.x1 && r.y0 <= r.y1).then_some(Part { id, at: r })
-            };
-            let mut parts: Vec<Part> = big.parts.iter().filter_map(seen).collect();
+            let mut parts = moved(&big.parts, (dx, dy), window);
             parts.append(&mut seams.parts);
             parts.append(&mut around.parts);
             out.push(Scene {
@@ -529,7 +552,93 @@ fn tiles(
     (out, count)
 }
 
-fn align(cv: &mut Canvas, cfg: &Config, r: Rect, across: &Tiles, down: &Tiles, (i, j): (i64, i64)) {
+fn moved(parts: &[Part], (dx, dy): (Nm, Nm), window: Rect) -> Vec<Part> {
+    let seen = |q: &Part| {
+        let r = Rect {
+            x0: (q.at.x0 + dx).max(window.x0),
+            y0: (q.at.y0 + dy).max(window.y0),
+            x1: (q.at.x1 + dx).min(window.x1),
+            y1: (q.at.y1 + dy).min(window.y1),
+        };
+        let id = q.id.clone();
+        (r.x0 <= r.x1 && r.y0 <= r.y1).then_some(Part { id, at: r })
+    };
+    parts.iter().filter_map(seen).collect()
+}
+
+pub struct Joined {
+    pub scene: Scene,
+    pub count: Count,
+    pub sheets: Vec<Rect>,
+}
+
+pub fn joined(cfg: &Config, today: &str, ladder: i64) -> Joined {
+    let Tiling {
+        window,
+        across,
+        down,
+        all,
+        ..
+    } = Tiling::new(cfg, inside(cfg, &mut Canvas::new(&cfg.ink)));
+    let mut big = Canvas::new(&cfg.ink);
+    let count = with_footer(&mut big, cfg, all, today, ladder);
+    let (w, h) = (
+        across.count * across.step + across.over,
+        down.count * down.step + down.over,
+    );
+    let mut sheets = Vec::new();
+    let mut seams = Canvas::new(&cfg.ink);
+    for j in 0..down.count {
+        for i in 0..across.count {
+            let (x0, y0) = (i * across.step, j * down.step);
+            let at = Rect {
+                x0,
+                y0,
+                x1: x0 + window.w(),
+                y1: y0 + window.h(),
+            };
+            if cfg.tile.marks {
+                let ends = [false, j + 1 < down.count];
+                let sides = [false, i + 1 < across.count];
+                align(&mut seams, cfg, at, (&across, &down), (ends, sides));
+            }
+            sheets.push(at);
+        }
+    }
+    let (dx, dy) = (-across.start, -down.start);
+    let clip = Rect {
+        x0: 0,
+        y0: 0,
+        x1: w,
+        y1: h,
+    };
+    let mut parts = moved(&big.parts, (dx, dy), clip);
+    parts.append(&mut seams.parts);
+    let group = |(dx, dy), items| Group {
+        dx,
+        dy,
+        clip: Some(clip),
+        items,
+    };
+    Joined {
+        scene: Scene {
+            w,
+            h,
+            parts,
+            groups: vec![group((dx, dy), big.items), group((0, 0), seams.items)],
+        },
+        count,
+        sheets,
+    }
+}
+
+fn align(
+    cv: &mut Canvas,
+    cfg: &Config,
+    r: Rect,
+    (across, down): (&Tiles, &Tiles),
+    (ends, sides): ([bool; 2], [bool; 2]),
+) {
     let weight = cfg.sheet.rule_weight.min(500);
     let c = r.centre();
     let arm = (IN / 8).min(r.w() / 8).min(r.h() / 8);
@@ -539,8 +648,8 @@ fn align(cv: &mut Canvas, cfg: &Config, r: Rect, across: &Tiles, down: &Tiles, (
         cv.circle(Role::Align, p(x, y), arm / 2, weight);
         cv.mark("/tile/marks", Rect::around(p(x, y), arm, arm));
     };
-    let ends = [(j > 0, -1, 0), (j + 1 < down.count, 1, 0)];
-    let sides = [(i > 0, 0, -1), (i + 1 < across.count, 0, 1)];
+    let ends = [(ends[0], -1, 0), (ends[1], 1, 0)];
+    let sides = [(sides[0], 0, -1), (sides[1], 0, 1)];
     for (on, v, u) in ends.into_iter().chain(sides) {
         if !on {
             continue;

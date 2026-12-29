@@ -881,7 +881,28 @@ fn uncover(cfg: &mut Config, id: &str) {
     }
 }
 
+fn keep_sheets(cfg: &mut Config, before: (Option<i64>, Option<i64>)) {
+    let (across, down) = page::tile_fits(cfg);
+    let t = &mut cfg.tile;
+    for (size, fit, n) in [
+        (&mut t.width, across, before.0),
+        (&mut t.height, down, before.1),
+    ] {
+        if let Some(n) = n {
+            let (least, most) = fit.range();
+            *size = fit.size(n.clamp(least.min(most), most));
+        }
+    }
+    cfg.clean();
+}
+
 fn put(cfg: &mut Config, id: &str, v: Value, mut all: Value) -> Result<(), String> {
+    let was_on = cfg.tile.on;
+    let moves = id.starts_with("/paper/") || matches!(id, "/tile/overlap" | "/sheet/crop_marks");
+    let kept = (was_on && moves).then(|| {
+        let (across, down) = page::tile_fits(cfg);
+        (across.exact(cfg.tile.width), down.exact(cfg.tile.height))
+    });
     match id {
         "/style" => {
             cfg.switch_style(serde_json::from_value(v).map_err(|e| e.to_string())?);
@@ -902,6 +923,16 @@ fn put(cfg: &mut Config, id: &str, v: Value, mut all: Value) -> Result<(), Strin
         }
     }
     cfg.clean();
+    if let Some(kept) = kept {
+        keep_sheets(cfg, kept);
+    } else if cfg.tile.on && !was_on {
+        let (across, down) = page::tile_fits(cfg);
+        let near = (
+            across.nearest(cfg.tile.width),
+            down.nearest(cfg.tile.height),
+        );
+        keep_sheets(cfg, (Some(near.0), Some(near.1)));
+    }
     Ok(())
 }
 
